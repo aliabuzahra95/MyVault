@@ -1299,6 +1299,27 @@ private fun StudyCorpusItem(
             showFullTitle = showFullTitle,
             depth = depth,
         )
+        if (item.children.isNotEmpty()) {
+            Column {
+                item.children.forEach { child ->
+                    StudyCorpusItem(
+                        item = child,
+                        searching = searching,
+                        isFolderExpanded = isFolderExpanded,
+                        onToggleFolder = onToggleFolder,
+                        onCreateInside = onCreateInside,
+                        onOpenNote = onOpenNote,
+                        onMore = onMore,
+                        selectionMode = selectionMode,
+                        selectedItemIds = selectedItemIds,
+                        onToggleNoteSelection = onToggleNoteSelection,
+                        onBeginNoteSelection = onBeginNoteSelection,
+                        showFullTitle = showFullTitle,
+                        depth = depth + 1,
+                    )
+                }
+            }
+        }
     }
 }
 

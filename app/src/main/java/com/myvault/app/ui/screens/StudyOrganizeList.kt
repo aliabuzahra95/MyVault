@@ -32,7 +32,9 @@ internal data class StudyVisibleRow(val item: VaultTreeItem, val depth: Int)
 internal fun visibleStudyRows(items: List<VaultTreeItem>, expanded: (String) -> Boolean, depth: Int = 0): List<StudyVisibleRow> =
     items.flatMap { item ->
         listOf(StudyVisibleRow(item, depth)) +
-            if (item.type == VaultTreeItemType.Folder && expanded(item.id)) visibleStudyRows(item.children, expanded, depth + 1) else emptyList()
+            if (item.type == VaultTreeItemType.Folder && expanded(item.id)) visibleStudyRows(item.children, expanded, depth + 1)
+            else if (item.type == VaultTreeItemType.Note && item.children.isNotEmpty()) visibleStudyRows(item.children, expanded, depth + 1)
+            else emptyList()
     }
 
 /** One virtualized scroll owner; dragging can rearrange only an item's direct siblings. */

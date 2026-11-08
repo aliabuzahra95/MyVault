@@ -696,7 +696,7 @@ private fun DrawerExplorerNode(
         }
     }
     AnimatedVisibility(
-        visible = expanded && node.children.isNotEmpty(),
+        visible = (if (isFolder) expanded else true) && node.children.isNotEmpty(),
         enter = expandVertically(animationSpec = tween(160)) + fadeIn(animationSpec = tween(120)),
         exit = shrinkVertically(animationSpec = tween(145)) + fadeOut(animationSpec = tween(100)),
     ) {
