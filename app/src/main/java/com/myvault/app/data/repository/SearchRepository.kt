@@ -5,8 +5,10 @@ import com.myvault.app.data.local.dao.SearchDao
 import com.myvault.app.data.local.dao.TagDao
 import com.myvault.app.data.local.entity.FolderEntity
 import com.myvault.app.data.local.entity.FOLDER_MODE_LIBRARY
+import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL_LIBRARY
+import com.myvault.app.data.local.entity.NOTEBOOK_ROOT_FOLDER_NAME
 import com.myvault.app.ui.components.SearchResultData
 import com.myvault.app.data.quran.QuranSearchResult
 import com.myvault.app.data.quran.QuranTextRepository
@@ -82,6 +84,7 @@ internal fun buildSearchLocation(
 ): String {
     val rootLabel = when {
         folderMode == FOLDER_MODE_PERSONAL -> "Personal"
+        folderMode == FOLDER_MODE_NOTEBOOK -> "Muslim Notebook"
         folderMode == FOLDER_MODE_LIBRARY || folderMode == FOLDER_MODE_PERSONAL_LIBRARY -> "Library"
         folderMode?.startsWith("course:") == true -> "Courses"
         else -> "Study"
@@ -93,7 +96,9 @@ internal fun buildSearchLocation(
     var currentId: String? = folderId
     while (currentId != null && visited.add(currentId)) {
         val folder = foldersById[currentId] ?: break
-        folder.name.trim().takeIf { it.isNotEmpty() }?.let(names::add)
+        if (folder.name != NOTEBOOK_ROOT_FOLDER_NAME) {
+            folder.name.trim().takeIf { it.isNotEmpty() }?.let(names::add)
+        }
         currentId = folder.parentId
     }
     return (listOf(rootLabel) + names.asReversed()).joinToString(" / ")

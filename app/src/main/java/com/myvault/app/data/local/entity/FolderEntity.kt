@@ -5,9 +5,12 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 const val FOLDER_MODE_STUDY = "study"
+const val FOLDER_MODE_NOTEBOOK = "notebook"
 const val FOLDER_MODE_PERSONAL = "personal"
 const val FOLDER_MODE_LIBRARY = "library"
 const val FOLDER_MODE_PERSONAL_LIBRARY = "personal_library"
+
+const val NOTEBOOK_ROOT_FOLDER_NAME = ".muslim-notebook-root"
 
 const val FOLDER_COLOR_RED = "red"
 const val FOLDER_COLOR_BLUE = "blue"

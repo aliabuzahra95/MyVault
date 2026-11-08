@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.myvault.app.data.local.entity.AttachmentEntity
+import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
 import com.myvault.app.data.local.entity.FolderEntity
@@ -292,7 +293,7 @@ fun HomeScreen(
             FloatingAction("Import File", Icons.Rounded.AttachFile),
         )
     }
-    val isStudy = currentFolderMode == FOLDER_MODE_STUDY
+    val isStudy = currentFolderMode == FOLDER_MODE_STUDY || currentFolderMode == FOLDER_MODE_NOTEBOOK
     val sortedWorkspace = remember(uiState.workspace, sortMode, uiState.studyOrganisation, organizeMode) {
         if (isStudy) uiState.workspace.studySorted(
             if (organizeMode) StudySortMode.Manual else uiState.studyOrganisation.sortMode,
@@ -315,13 +316,15 @@ fun HomeScreen(
     fun folderExpansionKey(folderId: String): String = "$folderExpansionPrefix$folderId"
     fun isFolderExpanded(folderId: String): Boolean = folderExpansionKey(folderId) in uiState.expandedFolderIds
 
-    BackHandler(enabled = currentFolderMode == FOLDER_MODE_STUDY && studySearchOpen) {
+    BackHandler(enabled = isStudy && studySearchOpen) {
         studySearchOpen = false
         onSearchQueryChange("")
     }
     BackHandler(enabled = manageSelectionMode) {
         clearSelectionMode()
     }
+
+    val corpusTitle = if (currentFolderMode == FOLDER_MODE_NOTEBOOK) "Muslim Notebook" else "Study"
 
     Box(
         modifier = modifier
@@ -369,6 +372,7 @@ fun HomeScreen(
             studyOrganisationEnabled = isStudy,
             onReorder = onStudyReorder,
             listState = listState,
+            corpusTitle = corpusTitle,
         )
         if (manageSelectionMode) {
             SelectionManageBar(
@@ -1070,6 +1074,7 @@ private fun StudyMobileWebContent(
     studyOrganisationEnabled: Boolean,
     onReorder: suspend (List<String>) -> Boolean,
     listState: LazyListState,
+    corpusTitle: String = "Study",
     modifier: Modifier = Modifier,
 ) {
     val colors = VaultThemeTokens.colors
@@ -1096,7 +1101,7 @@ private fun StudyMobileWebContent(
             onDone = onDoneOrganizing,
             showFullTitle = uiState.showFullNoteTitles,
             header = {
-                CorpusHeader("Study", "${allFolders.size} folders · ${allNotes.size} notes", false, "", "", {}, {}, {}, reserveNavigationSpace = true)
+                CorpusHeader(corpusTitle, "${allFolders.size} folders · ${allNotes.size} notes", false, "", "", {}, {}, {}, reserveNavigationSpace = true)
             },
             pinned = {
                 if (pinnedNotes.isNotEmpty()) CorpusPinnedStrip(
@@ -1123,7 +1128,7 @@ private fun StudyMobileWebContent(
     ) {
         item(key = "corpus_study_header") {
             CorpusHeader(
-                title = "Study",
+                title = corpusTitle,
                 metadata = "${allFolders.size} ${if (allFolders.size == 1) "folder" else "folders"} · " +
                     "${allNotes.size} ${if (allNotes.size == 1) "note" else "notes"}",
                 searchOpen = searchOpen,
@@ -1179,7 +1184,7 @@ private fun StudyMobileWebContent(
                         matchingNotes.isEmpty() -> "${matchingFolders.size} ${if (matchingFolders.size == 1) "folder" else "folders"}"
                         else -> "${matchingFolders.size + matchingNotes.size} results"
                     }
-                    CorpusSearchSummary(resultLabel = resultLabel, contextLabel = "in Study")
+                    CorpusSearchSummary(resultLabel = resultLabel, contextLabel = "in $corpusTitle")
                     matchingFolders.forEach { folder ->
                         CorpusFolderRow(
                             title = folder.name,
@@ -1210,7 +1215,7 @@ private fun StudyMobileWebContent(
             item(key = "corpus_study_empty") {
                 CorpusEmptyState(
                     icon = Icons.Rounded.FolderOpen,
-                    title = "No study items yet",
+                    title = if (corpusTitle == "Study") "No study items yet" else "No $corpusTitle items yet",
                 )
             }
         } else {

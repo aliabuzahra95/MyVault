@@ -22,7 +22,7 @@ class WorkspaceFabAndQuranChromeContractTest {
         assertTrue(component.contains("val fixedBottomBarFabPadding: Dp = 12.dp"))
         assertTrue(navigation.contains("narrationMiniPlayerHeightPx"))
         assertTrue(navigation.contains("narrationOccupiedBottom + 10.dp"))
-        assertEquals(5, navigation.countOccurrences("fabBottomPadding = floatingActionBottomPadding"))
+        assertEquals(6, navigation.countOccurrences("fabBottomPadding = floatingActionBottomPadding"))
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.myvault.app.data.repository
 
 import android.content.Context
+import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
 import com.myvault.app.data.quran.QuranReflectionSummary
@@ -57,6 +58,7 @@ class HomeSnapshotRepository @Inject constructor(
     private fun keyFor(mode: String): String =
         when (mode) {
             FOLDER_MODE_PERSONAL -> "personal"
+            FOLDER_MODE_NOTEBOOK -> "notebook"
             FOLDER_MODE_STUDY -> "study"
             else -> mode
         }

@@ -23,8 +23,10 @@ import com.myvault.app.data.quran.QuranReflectionItem
 import com.myvault.app.data.quran.QuranReflectionSummary
 import com.myvault.app.data.quran.QURAN_REFLECTION_FOLDER_NAME
 import com.myvault.app.data.local.entity.FolderEntity
+import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
+import com.myvault.app.data.local.entity.NOTEBOOK_ROOT_FOLDER_NAME
 import com.myvault.app.ui.components.SearchResultData
 import com.myvault.app.ui.components.VaultNoteCardData
 import com.myvault.app.ui.components.VaultTreeItem
@@ -118,7 +120,7 @@ class HomeViewModel @Inject constructor(
     }
 
     private fun homeContentForMode(mode: String) = combine(
-        noteRepository.observePinnedCards(),
+        noteRepository.observePinnedCards(mode),
         attachmentRepository.observeCardsForMode(mode),
         folderRepository.observeWorkspaceTree(mode),
     ) { pinned, attachments, tree ->
@@ -194,16 +196,43 @@ class HomeViewModel @Inject constructor(
             homeSnapshotRepository.load(FOLDER_MODE_PERSONAL) ?: HomeUiState(),
         )
 
+    val notebookUiState: StateFlow<HomeUiState> = combine(
+        homeContentForMode(FOLDER_MODE_NOTEBOOK),
+        searchQuery,
+        searchResults,
+        vaultPreferences.userPreferences,
+    ) { content, query, results, preferences ->
+        content.toUiState(
+            query = query,
+            results = results,
+            expandedFolderIds = preferences.expandedFolderIds,
+            notePreviewLines = preferences.notePreview.toPreviewLines(),
+            showFullNoteTitles = preferences.showFullNoteTitles,
+            pinnedExpanded = preferences.pinnedExpandedByMode[FOLDER_MODE_NOTEBOOK] ?: false,
+            quranReflectionSummary = QuranReflectionSummary(),
+            quranReflectionItems = emptyList(),
+            quranContinue = null,
+        )
+    }
+        .combine(dashboardActivityRepository.studyOrganisation) { state, organisation -> state.copy(studyOrganisation = organisation) }
+        .combine(studyOrganisationError) { state, error -> state.copy(studyOrganisationError = error) }
+        .onEach { state -> homeSnapshotRepository.save(FOLDER_MODE_NOTEBOOK, state) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            homeSnapshotRepository.load(FOLDER_MODE_NOTEBOOK) ?: HomeUiState(),
+        )
+
     init {
         viewModelScope.launch { seeder.seedIfNeeded() }
     }
 
     fun createNote(folderId: String? = null, mode: String = FOLDER_MODE_STUDY, onCreated: (String) -> Unit) {
         viewModelScope.launch {
-            val targetFolderId = folderId ?: if (mode == FOLDER_MODE_PERSONAL) {
-                folderRepository.ensureRootFolderForMode(name = "Inbox", mode = FOLDER_MODE_PERSONAL)
-            } else {
-                null
+            val targetFolderId = folderId ?: when (mode) {
+                FOLDER_MODE_PERSONAL -> folderRepository.ensureRootFolderForMode(name = "Inbox", mode = FOLDER_MODE_PERSONAL)
+                FOLDER_MODE_NOTEBOOK -> folderRepository.ensureRootFolderForMode(name = NOTEBOOK_ROOT_FOLDER_NAME, mode = FOLDER_MODE_NOTEBOOK)
+                else -> null
             }
             onCreated(noteRepository.createNote(folderId = targetFolderId))
         }
@@ -212,10 +241,10 @@ class HomeViewModel @Inject constructor(
     fun importDocument(uri: Uri, mode: String = FOLDER_MODE_STUDY, onImported: (String) -> Unit) {
         viewModelScope.launch {
             val fileName = attachmentRepository.displayName(uri).ifBlank { "Imported file" }
-            val targetFolderId = if (mode == FOLDER_MODE_PERSONAL) {
-                folderRepository.ensureRootFolderForMode(name = "Inbox", mode = FOLDER_MODE_PERSONAL)
-            } else {
-                null
+            val targetFolderId = when (mode) {
+                FOLDER_MODE_PERSONAL -> folderRepository.ensureRootFolderForMode(name = "Inbox", mode = FOLDER_MODE_PERSONAL)
+                FOLDER_MODE_NOTEBOOK -> folderRepository.ensureRootFolderForMode(name = NOTEBOOK_ROOT_FOLDER_NAME, mode = FOLDER_MODE_NOTEBOOK)
+                else -> null
             }
             val noteId = noteRepository.createNote(folderId = targetFolderId, title = fileName.substringBeforeLast('.'))
             attachmentRepository.attachDocument(noteId, uri)
@@ -335,8 +364,15 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun moveNote(noteId: String, folderId: String?) {
-        viewModelScope.launch { noteRepository.moveNote(noteId, folderId) }
+    fun moveNote(noteId: String, folderId: String?, mode: String = FOLDER_MODE_STUDY) {
+        viewModelScope.launch {
+            val targetFolderId = if (folderId == null && mode == FOLDER_MODE_NOTEBOOK) {
+                folderRepository.ensureRootFolderForMode(name = NOTEBOOK_ROOT_FOLDER_NAME, mode = FOLDER_MODE_NOTEBOOK)
+            } else {
+                folderId
+            }
+            noteRepository.moveNote(noteId, targetFolderId)
+        }
     }
 
     fun moveNoteToMode(noteId: String, mode: String) {

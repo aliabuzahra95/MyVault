@@ -30,7 +30,7 @@ class ReflectionsPortContractTest {
         assertTrue(port.contains("launchSingleTop = true"))
         assertFalse(port.contains("navigateToVaultRoot(VaultDestination.Knowledge.route)"))
         val drawer = source("ui/components/VaultMobileWebShell.kt")
-        assertTrue(drawer.contains("listOf(\"Qur'an\", \"Memorise\", \"Study\", \"Library\", \"Courses\")"))
+        assertTrue(drawer.contains("listOf(\"Qur'an\", \"Muslim Notebook\", \"Study\", \"Library\", \"Courses\")"))
         assertTrue(drawer.contains("item.label == \"Qur'an\") {\n                                    DrawerNavigationRow(\n                                        label = \"Reflections\""))
     }
 }

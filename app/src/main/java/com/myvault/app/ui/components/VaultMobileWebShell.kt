@@ -292,7 +292,7 @@ fun VaultMobileWebShell(
                             val orderedItems = if (workspaceLabel == "Personal") {
                                 items.withIndex().toList()
                             } else {
-                                val explorerOrder = listOf("Qur'an", "Memorise", "Study", "Library", "Courses")
+                                val explorerOrder = listOf("Qur'an", "Muslim Notebook", "Study", "Library", "Courses")
                                 items.withIndex().sortedBy { indexed ->
                                     explorerOrder.indexOf(indexed.value.label).takeIf { it >= 0 } ?: Int.MAX_VALUE
                                 }

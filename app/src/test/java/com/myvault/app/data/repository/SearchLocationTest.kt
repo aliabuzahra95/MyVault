@@ -1,8 +1,10 @@
 package com.myvault.app.data.repository
 
+import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
 import com.myvault.app.data.local.entity.FolderEntity
+import com.myvault.app.data.local.entity.NOTEBOOK_ROOT_FOLDER_NAME
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -36,6 +38,27 @@ class SearchLocationTest {
         assertEquals(
             "Personal / Inbox",
             buildSearchLocation(inbox.id, inbox.mode, mapOf(inbox.id to inbox)),
+        )
+    }
+
+    @Test
+    fun `muslim notebook location uses Muslim Notebook workspace label`() {
+        val root = folder(id = "root", parentId = null, name = "Islamic Research", mode = FOLDER_MODE_NOTEBOOK)
+        val sub = folder(id = "sub", parentId = root.id, name = "Drafts", mode = FOLDER_MODE_NOTEBOOK)
+
+        assertEquals(
+            "Muslim Notebook / Islamic Research / Drafts",
+            buildSearchLocation(sub.id, sub.mode, mapOf(root.id to root, sub.id to sub)),
+        )
+    }
+
+    @Test
+    fun `muslim notebook root container note is rendered as Unfiled without hidden folder name`() {
+        val container = folder(id = "container", parentId = null, name = NOTEBOOK_ROOT_FOLDER_NAME, mode = FOLDER_MODE_NOTEBOOK)
+
+        assertEquals(
+            "Muslim Notebook / Unfiled",
+            buildSearchLocation(container.id, container.mode, mapOf(container.id to container)),
         )
     }
 

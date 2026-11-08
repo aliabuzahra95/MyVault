@@ -5,7 +5,9 @@ import com.myvault.app.data.local.entity.BlockEntity
 import com.myvault.app.data.local.entity.FolderEntity
 import com.myvault.app.data.local.entity.NoteEntity
 import com.myvault.app.data.local.entity.NoteTableEntity
+import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
+import com.myvault.app.data.local.entity.NOTEBOOK_ROOT_FOLDER_NAME
 import com.myvault.app.ui.components.EditorBlock
 import com.myvault.app.ui.components.EditorBlockType
 import com.myvault.app.ui.components.VaultNoteCardData
@@ -27,12 +29,30 @@ fun buildTree(
 ): List<VaultTreeItem> {
     val visibleFolders = folders.filter { it.mode == mode }
     val visibleFolderIds = visibleFolders.map { it.id }.toSet()
+    val notebookRootFolder = if (mode == FOLDER_MODE_NOTEBOOK) {
+        visibleFolders.firstOrNull { it.parentId == null && it.name == NOTEBOOK_ROOT_FOLDER_NAME }
+    } else {
+        null
+    }
+    val notebookRootId = notebookRootFolder?.id
     val visibleNotes = notes.filter { note ->
-        note.folderId in visibleFolderIds || (note.folderId == null && mode == FOLDER_MODE_STUDY)
+        if (mode == FOLDER_MODE_NOTEBOOK) {
+            note.folderId in visibleFolderIds
+        } else {
+            note.folderId in visibleFolderIds || (note.folderId == null && mode == FOLDER_MODE_STUDY)
+        }
     }
     val visibleNoteIds = visibleNotes.map { it.id }.toHashSet()
-    val foldersByParent = visibleFolders.groupBy { it.parentId }
-    val notesByFolder = visibleNotes.filter { it.parentNoteId == null }.groupBy { it.folderId }
+    val foldersByParent = visibleFolders
+        .filter { it.id != notebookRootId }
+        .groupBy { folder ->
+            if (mode == FOLDER_MODE_NOTEBOOK && folder.parentId == notebookRootId) null else folder.parentId
+        }
+    val notesByFolder = visibleNotes
+        .filter { it.parentNoteId == null }
+        .groupBy { note ->
+            if (mode == FOLDER_MODE_NOTEBOOK && note.folderId == notebookRootId) null else note.folderId
+        }
     val notesByParent = visibleNotes.filter { it.parentNoteId != null }.groupBy { it.parentNoteId }
     val attachmentsByNote = attachments
         .asSequence()

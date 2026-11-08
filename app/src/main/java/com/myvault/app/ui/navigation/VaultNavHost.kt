@@ -59,6 +59,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.School
@@ -98,6 +99,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL_LIBRARY
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
@@ -325,6 +327,7 @@ fun VaultNavHost(
     val homeViewModel: HomeViewModel = hiltViewModel()
     val studyState by homeViewModel.uiState.collectAsStateWithLifecycle()
     val personalState by homeViewModel.personalUiState.collectAsStateWithLifecycle()
+    val notebookState by homeViewModel.notebookUiState.collectAsStateWithLifecycle()
     val coursesViewModel: CoursesViewModel = hiltViewModel()
     val coursesState by coursesViewModel.uiState.collectAsStateWithLifecycle()
     val libraryViewModel: LibraryViewModel = hiltViewModel()
@@ -389,6 +392,7 @@ fun VaultNavHost(
         rootModes,
         studyState.workspace,
         personalState.workspace,
+        notebookState.workspace,
         libraryState.allFolders,
         libraryState.files,
         coursesState.courses,
@@ -398,6 +402,7 @@ fun VaultNavHost(
             modes = rootModes,
             studyState = studyState,
             personalState = personalState,
+            notebookState = notebookState,
             libraryState = libraryState,
             coursesState = coursesState,
         )
@@ -434,6 +439,7 @@ fun VaultNavHost(
     fun revealCorpusFolder(mode: VaultRootMode, folderId: String) {
         val tree = when (mode) {
             VaultRootMode.Study -> studyState.workspace
+            VaultRootMode.MuslimNotebook -> notebookState.workspace
             VaultRootMode.Personal -> personalState.workspace
             else -> emptyList()
         }
@@ -441,13 +447,21 @@ fun VaultNavHost(
             .orEmpty()
             .filter { it.type == VaultTreeItemType.Folder }
             .map { it.id }
+        val folderMode = when (mode) {
+            VaultRootMode.Personal -> FOLDER_MODE_PERSONAL
+            VaultRootMode.MuslimNotebook -> FOLDER_MODE_NOTEBOOK
+            else -> FOLDER_MODE_STUDY
+        }
         homeViewModel.revealFolderPath(
-            if (mode == VaultRootMode.Personal) FOLDER_MODE_PERSONAL else FOLDER_MODE_STUDY,
+            folderMode,
             folderPath,
         )
         if (mode == VaultRootMode.Personal) {
             selectedPersonalRootMode = VaultRootMode.Personal.name
             shellViewModel.setWorkspace(WORKSPACE_PERSONAL)
+        } else if (mode == VaultRootMode.MuslimNotebook) {
+            selectedIslamicRootMode = VaultRootMode.MuslimNotebook.name
+            shellViewModel.setWorkspace(WORKSPACE_ISLAMIC_CORPUS)
         } else {
             selectedIslamicRootMode = VaultRootMode.Study.name
             shellViewModel.setWorkspace(WORKSPACE_ISLAMIC_CORPUS)
@@ -486,7 +500,7 @@ fun VaultNavHost(
 
     fun openExplorerNode(mode: VaultRootMode, node: VaultMobileWebExplorerNode) {
         when (mode) {
-            VaultRootMode.Study, VaultRootMode.Personal -> when (node.type) {
+            VaultRootMode.Study, VaultRootMode.MuslimNotebook, VaultRootMode.Personal -> when (node.type) {
                 VaultMobileWebExplorerNodeType.Folder -> revealCorpusFolder(mode, node.id)
                 VaultMobileWebExplorerNodeType.Note -> {
                     selectRootMode(mode)
@@ -695,6 +709,7 @@ fun VaultNavHost(
                 (currentRoute == VaultDestination.Knowledge.route &&
                     rootModes.getOrNull(selectedRootIndex) in setOf(
                         VaultRootMode.Courses,
+                        VaultRootMode.MuslimNotebook,
                         VaultRootMode.Study,
                         VaultRootMode.Library,
                         VaultRootMode.Quran,
@@ -938,6 +953,109 @@ fun VaultNavHost(
                         fabBottomPadding = floatingActionBottomPadding,
                     )
                 },
+                muslimNotebookContent = {
+                    HomeScreen(
+                        uiState = notebookState,
+                        onStudySortModeChange = homeViewModel::setStudySortMode,
+                        onStudyReorder = homeViewModel::reorderStudySiblings,
+                        onCorpusSearchActiveChange = { corpusSearchActive = it },
+                        onSearchClick = {},
+                        workspaceTitle = "Muslim Notebook",
+                        workspaceOptions = WorkspaceLabels,
+                        onWorkspaceSelected = ::switchWorkspace,
+                        onSearchQueryChange = homeViewModel::setSearchQuery,
+                        onSettingsClick = { navController.navigate(VaultDestination.Settings.route) },
+                        onFolderClick = { folderId ->
+                            revealCorpusFolder(VaultRootMode.MuslimNotebook, folderId)
+                        },
+                        onNoteClick = ::openNote,
+                        onNewNoteClick = { folderId ->
+                            homeViewModel.createNote(folderId = folderId, mode = FOLDER_MODE_NOTEBOOK) { noteId ->
+                                navController.navigate(VaultDestination.Editor.route(noteId))
+                            }
+                        },
+                        onNewFolderClick = { parentId, name, description ->
+                            homeViewModel.createFolder(parentId = parentId, name = name, mode = FOLDER_MODE_NOTEBOOK, description = description) { }
+                        },
+                        onRenameFolderClick = { folderId, name, description ->
+                            homeViewModel.updateFolderDetails(folderId, name, description)
+                        },
+                        onUpdateFolderColorClick = homeViewModel::updateFolderColor,
+                        onMoveFolderClick = { folderId, parentId ->
+                            homeViewModel.moveFolder(folderId, parentId)
+                        },
+                        onMoveFolderInOrderClick = { folderId, direction ->
+                            homeViewModel.moveFolderInOrder(folderId, direction)
+                        },
+                        onMoveFolderToModeClick = { folderId, mode ->
+                            homeViewModel.moveFolderToMode(folderId, mode)
+                        },
+                        onFolderExpandedChange = { folderId, expanded ->
+                            homeViewModel.setFolderExpanded(folderId, expanded)
+                        },
+                        onPinnedExpandedChange = { expanded ->
+                            homeViewModel.setPinnedExpanded(FOLDER_MODE_NOTEBOOK, expanded)
+                        },
+                        onDeleteFolderClick = { folderId ->
+                            homeViewModel.deleteFolder(folderId)
+                        },
+                        onRenameNoteClick = { noteId, title ->
+                            homeViewModel.renameNote(noteId, title)
+                        },
+                        onMoveNoteClick = { noteId, folderId ->
+                            homeViewModel.moveNote(noteId, folderId, FOLDER_MODE_NOTEBOOK)
+                        },
+                        onMoveNoteToModeClick = { noteId, mode ->
+                            homeViewModel.moveNoteToMode(noteId, mode)
+                        },
+                        onDeleteNoteClick = { noteId ->
+                            homeViewModel.deleteNote(noteId)
+                        },
+                        onSetNotePinnedClick = { noteId, pinned ->
+                            homeViewModel.setNotePinned(noteId, pinned)
+                        },
+                        onSetNoteFolderPinnedClick = homeViewModel::setNoteFolderPinned,
+                        dashboardPinnedFolderIds = dashboardPinnedFolderIds,
+                        onSetDashboardFolderPinned = dashboardActivityViewModel::setFolderPinned,
+                        onSetNoteFavouriteClick = { noteId, favourite ->
+                            homeViewModel.setNoteFavourite(noteId, favourite)
+                        },
+                        onCreateSubNoteClick = { parentNoteId ->
+                            homeViewModel.createSubNote(parentNoteId) { noteId ->
+                                navController.navigate(VaultDestination.Editor.route(noteId, quickFocus = true))
+                            }
+                        },
+                        onNewStickyNoteClick = homeViewModel::createStickyNote,
+                        onImportFileClick = { uri ->
+                            homeViewModel.importDocument(uri, mode = FOLDER_MODE_NOTEBOOK) { noteId ->
+                                navController.navigate(VaultDestination.Editor.route(noteId))
+                            }
+                        },
+                        onAttachmentClick = { attachmentId ->
+                            navController.navigate(VaultDestination.AttachmentViewer.route(attachmentId))
+                        },
+                        onOpenAttachmentsClick = {
+                            navController.navigate(VaultDestination.Attachments.route(FOLDER_MODE_NOTEBOOK))
+                        },
+                        onQuranReflectionsClick = {
+                            navController.navigate(VaultDestination.QuranReflections.route)
+                        },
+                        onThemeClick = {
+                            shellViewModel.setTheme(
+                                preferences.theme.quickToggle(),
+                            )
+                        },
+                        onQuickBackupClick = {
+                            shellViewModel.pushGoogleDriveSync {
+                                Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        quickBackupRecommended = preferences.quickBackupRecommended(),
+                        dashboardFontSizeSp = preferences.dashboardFontSize.toDashboardFontSizeSp(),
+                        currentFolderMode = FOLDER_MODE_NOTEBOOK,
+                        fabBottomPadding = floatingActionBottomPadding,
+                    )
+                },
                 studyContent = {
                     HomeScreen(
                         uiState = studyState,
@@ -988,7 +1106,7 @@ fun VaultNavHost(
                             homeViewModel.renameNote(noteId, title)
                         },
                         onMoveNoteClick = { noteId, folderId ->
-                            homeViewModel.moveNote(noteId, folderId)
+                            homeViewModel.moveNote(noteId, folderId, FOLDER_MODE_STUDY)
                         },
                         onMoveNoteToModeClick = { noteId, mode ->
                             homeViewModel.moveNoteToMode(noteId, mode)
@@ -2158,12 +2276,12 @@ fun VaultNavHost(
                 nodeType = node?.type,
                 creationOnly = target.creationOnly,
                 canCreateNote = when (target.mode) {
-                    VaultRootMode.Study, VaultRootMode.Personal -> canCreateInside
+                    VaultRootMode.Study, VaultRootMode.MuslimNotebook, VaultRootMode.Personal -> canCreateInside
                     VaultRootMode.Courses -> node != null && isFolder
                     else -> false
                 },
                 canCreateFolder = when (target.mode) {
-                    VaultRootMode.Study, VaultRootMode.Personal, VaultRootMode.Library, VaultRootMode.Courses -> canCreateInside
+                    VaultRootMode.Study, VaultRootMode.MuslimNotebook, VaultRootMode.Personal, VaultRootMode.Library, VaultRootMode.Courses -> canCreateInside
                     else -> false
                 },
                 createFolderActionLabel = if (target.mode == VaultRootMode.Courses && node == null) "New course" else "New folder",
@@ -2172,7 +2290,7 @@ fun VaultNavHost(
                 canMove = node != null && !isCourse,
                 canPin = node?.type == VaultMobileWebExplorerNodeType.Note ||
                     node?.type == VaultMobileWebExplorerNodeType.Document ||
-                    (isFolder && target.mode in setOf(VaultRootMode.Study, VaultRootMode.Personal, VaultRootMode.Library)),
+                    (isFolder && target.mode in setOf(VaultRootMode.Study, VaultRootMode.MuslimNotebook, VaultRootMode.Personal, VaultRootMode.Library)),
                 pinned = if (isFolder) node?.id in dashboardPinnedFolderIds else node?.pinned == true,
                 dashboardPin = target.mode != VaultRootMode.Courses,
                 canDelete = node != null,
@@ -2182,6 +2300,9 @@ fun VaultNavHost(
                 onCreateNote = {
                     when (target.mode) {
                         VaultRootMode.Study -> homeViewModel.createNote(node?.id, FOLDER_MODE_STUDY) { noteId ->
+                            navController.navigate(VaultDestination.Editor.route(noteId, quickFocus = true))
+                        }
+                        VaultRootMode.MuslimNotebook -> homeViewModel.createNote(node?.id, FOLDER_MODE_NOTEBOOK) { noteId ->
                             navController.navigate(VaultDestination.Editor.route(noteId, quickFocus = true))
                         }
                         VaultRootMode.Personal -> homeViewModel.createNote(node?.id, FOLDER_MODE_PERSONAL) { noteId ->
@@ -2204,6 +2325,7 @@ fun VaultNavHost(
                 onCreateFolder = { name ->
                     when (target.mode) {
                         VaultRootMode.Study -> homeViewModel.createFolder(node?.id, name, FOLDER_MODE_STUDY) { }
+                        VaultRootMode.MuslimNotebook -> homeViewModel.createFolder(node?.id, name, FOLDER_MODE_NOTEBOOK) { }
                         VaultRootMode.Personal -> homeViewModel.createFolder(node?.id, name, FOLDER_MODE_PERSONAL) { }
                         VaultRootMode.Library -> libraryViewModel.createFolder(node?.id, name)
                         VaultRootMode.Courses -> when {
@@ -2224,7 +2346,7 @@ fun VaultNavHost(
                 },
                 onRename = { name ->
                     when (target.mode) {
-                        VaultRootMode.Study, VaultRootMode.Personal -> when (node?.type) {
+                        VaultRootMode.Study, VaultRootMode.MuslimNotebook, VaultRootMode.Personal -> when (node?.type) {
                             VaultMobileWebExplorerNodeType.Folder -> homeViewModel.updateFolderDetails(node.id, name, node.description)
                             VaultMobileWebExplorerNodeType.Note -> homeViewModel.renameNote(node.id, name)
                             else -> Unit
@@ -2249,9 +2371,9 @@ fun VaultNavHost(
                 },
                 onMove = { parentId ->
                     when (target.mode) {
-                        VaultRootMode.Study, VaultRootMode.Personal -> when (node?.type) {
+                        VaultRootMode.Study, VaultRootMode.MuslimNotebook, VaultRootMode.Personal -> when (node?.type) {
                             VaultMobileWebExplorerNodeType.Folder -> homeViewModel.moveFolder(node.id, parentId)
-                            VaultMobileWebExplorerNodeType.Note -> homeViewModel.moveNote(node.id, parentId)
+                            VaultMobileWebExplorerNodeType.Note -> homeViewModel.moveNote(node.id, parentId, if (target.mode == VaultRootMode.MuslimNotebook) FOLDER_MODE_NOTEBOOK else FOLDER_MODE_STUDY)
                             else -> Unit
                         }
                         VaultRootMode.Library -> when (node?.type) {
@@ -2273,7 +2395,7 @@ fun VaultNavHost(
                     if (isFolder && node != null) {
                         dashboardActivityViewModel.setFolderPinned(node.id, node.id !in dashboardPinnedFolderIds)
                     } else when (target.mode) {
-                        VaultRootMode.Study, VaultRootMode.Personal -> node?.let {
+                        VaultRootMode.Study, VaultRootMode.MuslimNotebook, VaultRootMode.Personal -> node?.let {
                             homeViewModel.setNotePinned(it.id, !it.pinned)
                         }
                         VaultRootMode.Library -> node?.let {
@@ -2287,7 +2409,7 @@ fun VaultNavHost(
                 },
                 onDelete = {
                     when (target.mode) {
-                        VaultRootMode.Study, VaultRootMode.Personal -> when (node?.type) {
+                        VaultRootMode.Study, VaultRootMode.MuslimNotebook, VaultRootMode.Personal -> when (node?.type) {
                             VaultMobileWebExplorerNodeType.Folder -> homeViewModel.deleteFolder(node.id)
                             VaultMobileWebExplorerNodeType.Note -> homeViewModel.deleteNote(node.id)
                             else -> Unit
@@ -2327,6 +2449,7 @@ private fun String.workspaceValue(): String =
 
 private enum class VaultRootMode(val label: String, val icon: ImageVector) {
     Courses("Courses", Icons.Outlined.School),
+    MuslimNotebook("Muslim Notebook", Icons.Outlined.EditNote),
     Study("Study", Icons.AutoMirrored.Outlined.MenuBook),
     Library("Library", Icons.Outlined.LocalLibrary),
     Quran("Qur'an", Icons.Outlined.AutoStories),
@@ -2375,6 +2498,7 @@ private fun VaultMobileWebExplorerSection?.explorerMoveTargets(
     val rootLabel = when (mode) {
         VaultRootMode.Personal -> "Personal root"
         VaultRootMode.Courses -> "Course root"
+        VaultRootMode.MuslimNotebook -> "Muslim Notebook root"
         else -> "${mode.label} root"
     }
     return listOf(VaultExplorerMoveTarget(null, rootLabel)) +
@@ -2403,11 +2527,11 @@ private fun String.rootModes(): List<VaultRootMode> =
         listOf(VaultRootMode.Personal, VaultRootMode.Library)
     } else {
         listOf(
+            VaultRootMode.Courses,
+            VaultRootMode.MuslimNotebook,
             VaultRootMode.Study,
             VaultRootMode.Library,
-            VaultRootMode.Courses,
             VaultRootMode.Quran,
-            VaultRootMode.Memorise,
         )
     }
 
@@ -2421,6 +2545,7 @@ private fun buildExplorerSections(
     modes: List<VaultRootMode>,
     studyState: HomeUiState,
     personalState: HomeUiState,
+    notebookState: HomeUiState,
     libraryState: LibraryUiState,
     coursesState: CoursesUiState,
 ): List<VaultMobileWebExplorerSection> =
@@ -2429,6 +2554,11 @@ private fun buildExplorerSections(
             VaultRootMode.Study -> VaultMobileWebExplorerSection(
                 navigationIndex = index,
                 nodes = studyState.workspace.map(VaultTreeItem::toExplorerNode),
+                canAdd = true,
+            )
+            VaultRootMode.MuslimNotebook -> VaultMobileWebExplorerSection(
+                navigationIndex = index,
+                nodes = notebookState.workspace.map(VaultTreeItem::toExplorerNode),
                 canAdd = true,
             )
             VaultRootMode.Personal -> VaultMobileWebExplorerSection(
@@ -2474,6 +2604,7 @@ private fun StudyLibraryPersonalShell(
     onRootModeChanged: (VaultRootMode) -> Unit,
     rootBackHandlerEnabled: Boolean,
     coursesContent: @Composable () -> Unit,
+    muslimNotebookContent: @Composable () -> Unit,
     studyContent: @Composable () -> Unit,
     quranContent: @Composable () -> Unit,
     memoriseContent: @Composable () -> Unit,
@@ -2485,7 +2616,13 @@ private fun StudyLibraryPersonalShell(
         if (workspace == WORKSPACE_PERSONAL) {
             listOf(VaultRootMode.Personal, VaultRootMode.Library)
         } else {
-            listOf(VaultRootMode.Courses, VaultRootMode.Study, VaultRootMode.Library, VaultRootMode.Quran, VaultRootMode.Memorise)
+            listOf(
+                VaultRootMode.Courses,
+                VaultRootMode.MuslimNotebook,
+                VaultRootMode.Study,
+                VaultRootMode.Library,
+                VaultRootMode.Quran,
+            )
         }
     }
     val requestedPage = remember(modes, selectedRootModeName) {
@@ -2517,6 +2654,7 @@ private fun StudyLibraryPersonalShell(
     ) { page ->
         when (modes[page]) {
             VaultRootMode.Courses -> coursesContent()
+            VaultRootMode.MuslimNotebook -> muslimNotebookContent()
             VaultRootMode.Study -> studyContent()
             VaultRootMode.Quran -> quranContent()
             VaultRootMode.Memorise -> memoriseContent()

@@ -16,8 +16,10 @@ import com.myvault.app.data.local.dao.TagDao
 import com.myvault.app.data.local.entity.BlockEntity
 import com.myvault.app.data.local.entity.AttachmentEntity
 import com.myvault.app.data.local.entity.FolderEntity
+import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
+import com.myvault.app.data.local.entity.NOTEBOOK_ROOT_FOLDER_NAME
 import com.myvault.app.data.local.entity.NoteEntity
 import com.myvault.app.data.local.entity.NoteTableEntity
 import com.myvault.app.data.local.entity.NoteVersionEntity
@@ -107,10 +109,19 @@ class NoteRepository @Inject constructor(
 
     fun observeVersions(noteId: String) = noteVersionDao.observeForNote(noteId)
 
-    fun observePinnedCards() = combine(noteDao.observePinned(), folderDao.observeAll(), noteTableDao.observeAll()) { notes, folders, tables ->
-        val folderNames = folders.associate { it.id to it.name }
+    fun observePinnedCards(mode: String = FOLDER_MODE_STUDY) = combine(
+        noteDao.observePinned(),
+        folderDao.observeAll(),
+        noteTableDao.observeAll(),
+    ) { notes, folders, tables ->
+        val folderModes = folders.associate { it.id to it.mode }
+        val folderNames = folders.associate {
+            it.id to (if (it.name == NOTEBOOK_ROOT_FOLDER_NAME) null else it.name)
+        }
         val tableCounts = tables.groupingBy { it.noteId }.eachCount()
-        notes.map { it.toNoteCard(folderNames[it.folderId], tableCounts[it.id] ?: 0) }
+        notes
+            .filter { noteBelongsToMode(it, folderModes, mode) }
+            .map { it.toNoteCard(folderNames[it.folderId], tableCounts[it.id] ?: 0) }
     }
 
     fun observeDeletedNotes() = noteDao.observeDeleted()
@@ -250,6 +261,7 @@ class NoteRepository @Inject constructor(
         database.withTransaction {
             val targetFolderId = when (mode) {
                 FOLDER_MODE_PERSONAL -> personalInboxFolderId()
+                FOLDER_MODE_NOTEBOOK -> notebookRootFolderId()
                 FOLDER_MODE_STUDY -> null
                 else -> return@withTransaction
             }
@@ -290,6 +302,33 @@ class NoteRepository @Inject constructor(
                         ?.plus(1) ?: 0,
                     isFavourite = false,
                     mode = FOLDER_MODE_PERSONAL,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            ),
+        )
+        return folderId
+    }
+
+    private suspend fun notebookRootFolderId(): String {
+        val folders = folderDao.getAll()
+        folders.firstOrNull {
+            it.parentId == null &&
+                it.mode == FOLDER_MODE_NOTEBOOK &&
+                it.name.equals(NOTEBOOK_ROOT_FOLDER_NAME, ignoreCase = true)
+        }?.let { return it.id }
+
+        val now = System.currentTimeMillis()
+        val folderId = UUID.randomUUID().toString()
+        folderDao.upsertAll(
+            listOf(
+                FolderEntity(
+                    id = folderId,
+                    parentId = null,
+                    name = NOTEBOOK_ROOT_FOLDER_NAME,
+                    orderIndex = 0,
+                    isFavourite = false,
+                    mode = FOLDER_MODE_NOTEBOOK,
                     createdAt = now,
                     updatedAt = now,
                 ),

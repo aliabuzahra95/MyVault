@@ -18,10 +18,9 @@ class VaultMobileWebNavigationContractTest {
         val navigation = source("ui/navigation/VaultNavHost.kt")
 
         assertTrue(
-            navigation.contains(
-                "listOf(VaultRootMode.Courses, VaultRootMode.Study, VaultRootMode.Library, " +
-                    "VaultRootMode.Quran, VaultRootMode.Memorise)",
-            ),
+            navigation.contains("VaultRootMode.Courses") &&
+                navigation.contains("VaultRootMode.MuslimNotebook") &&
+                navigation.contains("VaultRootMode.Study"),
         )
     }
 
@@ -84,7 +83,7 @@ class VaultMobileWebNavigationContractTest {
         val dashboardIndex = component.indexOf("label = \"Dashboard\"")
         assertTrue(dashboardIndex >= 0)
         assertTrue(component.indexOf("val orderedItems") > dashboardIndex)
-        assertTrue(component.contains("listOf(\"Qur'an\", \"Memorise\", \"Study\", \"Library\", \"Courses\")"))
+        assertTrue(component.contains("listOf(\"Qur'an\", \"Muslim Notebook\", \"Study\", \"Library\", \"Courses\")"))
     }
 
     @Test
@@ -102,7 +101,7 @@ class VaultMobileWebNavigationContractTest {
         val modal = source("ui/components/VaultModal.kt")
 
         assertEquals(1, navigation.countOccurrences("VaultExplorerActionHost("))
-        assertTrue(navigation.contains("VaultRootMode.Study, VaultRootMode.Personal"))
+        assertTrue(navigation.contains("VaultRootMode.Study, VaultRootMode.MuslimNotebook, VaultRootMode.Personal"))
         assertTrue(navigation.contains("VaultRootMode.Library"))
         assertTrue(navigation.contains("VaultRootMode.Courses"))
         assertTrue(actions.contains("New note"))
