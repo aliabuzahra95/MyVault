@@ -8,6 +8,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -49,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -95,6 +99,7 @@ fun NotebookStickyNotesSection(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f, fill = false),
             ) {
                 Text(
                     text = "STICKY NOTES",
@@ -115,12 +120,13 @@ fun NotebookStickyNotesSection(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (notes.isNotEmpty()) {
                     TextButton(
                         onClick = onViewAllClick,
-                        modifier = Modifier.height(30.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 28.dp, minWidth = 1.dp),
                     ) {
                         Text(
                             text = "View all",
@@ -132,13 +138,13 @@ fun NotebookStickyNotesSection(
                 }
                 IconButton(
                     onClick = onNewClick,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(28.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "New sticky note",
                         tint = colors.accent,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -352,24 +358,57 @@ fun NotebookStickyFormModal(
         destructiveLabel = destructiveLabel,
         onDestructive = onDestructive,
     ) {
-        // Unrestricted multiline text input
-        VaultTextField(
-            value = text,
-            onValueChange = { text = it },
-            label = "Note content",
-            minLines = 4,
-            maxLines = 10,
-            singleLine = false,
-        )
+        // Refined, well-proportioned multiline note input
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = colors.inset,
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                textStyle = TextStyle(
+                    color = colors.text,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+                cursorBrush = SolidColor(colors.accent),
+                minLines = 3,
+                maxLines = 8,
+                decorationBox = { innerTextField ->
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (text.isEmpty()) {
+                            Text(
+                                text = "Write a note or reflection...",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                ),
+                                color = colors.textMuted,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+            )
+        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Preset colour swatches selection (6 options)
         Text(
             text = "Colour",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+            ),
             color = colors.textSecondary,
-            modifier = Modifier.padding(bottom = 8.dp),
+            modifier = Modifier.padding(bottom = 6.dp),
         )
 
         Row(
@@ -383,7 +422,7 @@ fun NotebookStickyFormModal(
 
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(tokens.swatchColor)
                         .border(
@@ -399,16 +438,16 @@ fun NotebookStickyFormModal(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = tokens.displayName,
                             tint = if (isDark) Color(0xFF1B1B1B) else Color(0xFF202020),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Prominence switch
+        // Prominence switch with strictly constrained, responsive text layout
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = colors.surface,
@@ -418,11 +457,15 @@ fun NotebookStickyFormModal(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .clickable { isProminent = !isProminent }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -430,19 +473,24 @@ fun NotebookStickyFormModal(
                         imageVector = Icons.Rounded.PushPin,
                         contentDescription = null,
                         tint = if (isProminent) colors.accent else colors.textMuted,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(17.dp),
                     )
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Keep at top of Notebook",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                            ),
                             color = colors.text,
                         )
                         Text(
                             text = "Displays this note prominently on the main screen",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                            ),
                             color = colors.textMuted,
-                            fontSize = 11.5.sp,
                         )
                     }
                 }

@@ -1,1 +1,1 @@
-release/MyVault-Milestone4-MuslimNotebook-Release-signed.apk
+release/MyVault-Milestone4-MuslimNotebook-Release-v0.2.1-signed.apk
