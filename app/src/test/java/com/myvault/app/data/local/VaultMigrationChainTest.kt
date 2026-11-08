@@ -14,7 +14,7 @@ class VaultMigrationChainTest {
         migrations.zipWithNext().forEach { (current, next) ->
             assertEquals(current.endVersion, next.startVersion)
         }
-        assertEquals(36, migrations.last().endVersion)
+        assertEquals(37, migrations.last().endVersion)
     }
 
     @Test
@@ -146,5 +146,36 @@ class VaultMigrationChainTest {
         )
         assert(executedSql.drop(1).all { it.startsWith("DROP TRIGGER IF EXISTS record_sync_capture_") })
         assert(executedSql.none { it.contains("notes ") || it.contains("folders ") || it.contains("DROP TABLE") })
+    }
+
+    @Test
+    fun migration36To37CreatesNotebookStickyNotesTableAndIndices() {
+        val executedSql = mutableListOf<String>()
+        val database = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java),
+        ) { _, method, args ->
+            if (method.name == "execSQL" && !args.isNullOrEmpty()) executedSql += args.first() as String
+            when (method.returnType) {
+                java.lang.Boolean.TYPE -> false
+                java.lang.Integer.TYPE -> 0
+                java.lang.Long.TYPE -> 0L
+                else -> null
+            }
+        } as SupportSQLiteDatabase
+
+        VaultDatabase.MIGRATION_36_37.migrate(database)
+
+        assertEquals(4, executedSql.size)
+        assert(executedSql[0].contains("CREATE TABLE IF NOT EXISTS notebook_sticky_notes"))
+        assert(executedSql[0].contains("id TEXT NOT NULL PRIMARY KEY"))
+        assert(executedSql[0].contains("text TEXT NOT NULL"))
+        assert(executedSql[0].contains("colorPreset TEXT NOT NULL"))
+        assert(executedSql[0].contains("isProminent INTEGER NOT NULL"))
+        assert(executedSql[0].contains("sortOrder INTEGER NOT NULL"))
+        assert(executedSql[1].contains("CREATE INDEX IF NOT EXISTS index_notebook_sticky_notes_isProminent_sortOrder"))
+        assert(executedSql[2].contains("CREATE INDEX IF NOT EXISTS index_notebook_sticky_notes_sortOrder"))
+        assert(executedSql[3].contains("CREATE INDEX IF NOT EXISTS index_notebook_sticky_notes_updatedAt"))
+        assert(executedSql.none { it.contains("DROP TABLE", ignoreCase = true) })
     }
 }

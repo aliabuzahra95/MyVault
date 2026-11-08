@@ -107,6 +107,11 @@ import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
 import com.myvault.app.data.local.entity.FolderEntity
+import com.myvault.app.data.local.entity.NotebookStickyNoteEntity
+import com.myvault.app.data.local.entity.NOTEBOOK_STICKY_COLOR_YELLOW
+import com.myvault.app.ui.components.NotebookStickyNotesSection
+import com.myvault.app.ui.components.NotebookStickyFormModal
+import com.myvault.app.ui.components.NotebookStickyNotesViewAllModal
 import com.myvault.app.data.quran.QuranReflectionItem
 import com.myvault.app.ui.model.AttachmentSample
 import com.myvault.app.ui.components.AttachmentThumbnail
@@ -199,6 +204,11 @@ fun HomeScreen(
     currentFolderMode: String = FOLDER_MODE_STUDY,
     fabBottomPadding: Dp = FloatingActionStackDefaults.fabBottomPadding,
     onCorpusSearchActiveChange: (Boolean) -> Unit = {},
+    onCreateNotebookStickyNote: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onUpdateNotebookStickyNote: (String, String, String, Boolean) -> Unit = { _, _, _, _ -> },
+    onDeleteNotebookStickyNote: (String) -> Unit = {},
+    onToggleNotebookStickyNoteProminence: (String) -> Unit = {},
+    onMoveNotebookStickyNote: (String, Int) -> Unit = { _, _ -> },
 ) {
     val colors = VaultThemeTokens.colors
     BackHandler(enabled = uiState.searchQuery.isNotBlank()) {
@@ -253,6 +263,10 @@ fun HomeScreen(
     var moveSelectedNotesOpen by remember { mutableStateOf(false) }
     var deleteSelectedOpen by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(WorkspaceSortMode.FoldersFirst) }
+    var newNotebookStickyOpen by remember { mutableStateOf(false) }
+    var editingNotebookSticky by remember { mutableStateOf<NotebookStickyNoteEntity?>(null) }
+    var viewAllNotebookStickiesOpen by remember { mutableStateOf(false) }
+    var deletingNotebookSticky by remember { mutableStateOf<NotebookStickyNoteEntity?>(null) }
     val selectedItemIds = remember { mutableStateMapOf<String, Boolean>() }
     val selectedItems = remember(uiState.workspace, selectedItemIds.keys.toList()) {
         uiState.workspace.selectedTreeItems(selectedItemIds)
@@ -373,6 +387,10 @@ fun HomeScreen(
             onReorder = onStudyReorder,
             listState = listState,
             corpusTitle = corpusTitle,
+            currentFolderMode = currentFolderMode,
+            onNewStickyClick = { newNotebookStickyOpen = true },
+            onViewAllStickiesClick = { viewAllNotebookStickiesOpen = true },
+            onStickyClick = { editingNotebookSticky = it },
         )
         if (manageSelectionMode) {
             SelectionManageBar(
@@ -1049,6 +1067,78 @@ fun HomeScreen(
             )
         }
     }
+
+    if (newNotebookStickyOpen) {
+        val prominentCount = uiState.notebookStickyNotes.count { it.isProminent }
+        NotebookStickyFormModal(
+            title = "New sticky note",
+            initialText = "",
+            initialColorPreset = NOTEBOOK_STICKY_COLOR_YELLOW,
+            initialIsProminent = prominentCount < 2,
+            confirmLabel = "Create",
+            onDismiss = { newNotebookStickyOpen = false },
+            onConfirm = { text, color, isProminent ->
+                onCreateNotebookStickyNote(text, color, isProminent)
+                newNotebookStickyOpen = false
+            },
+        )
+    }
+
+    editingNotebookSticky?.let { sticky ->
+        NotebookStickyFormModal(
+            title = "Edit sticky note",
+            initialText = sticky.text,
+            initialColorPreset = sticky.colorPreset,
+            initialIsProminent = sticky.isProminent,
+            confirmLabel = "Save",
+            onDismiss = { editingNotebookSticky = null },
+            onConfirm = { text, color, isProminent ->
+                onUpdateNotebookStickyNote(sticky.id, text, color, isProminent)
+                editingNotebookSticky = null
+            },
+            destructiveLabel = "Delete",
+            onDestructive = {
+                deletingNotebookSticky = sticky
+                editingNotebookSticky = null
+            },
+        )
+    }
+
+    if (viewAllNotebookStickiesOpen) {
+        NotebookStickyNotesViewAllModal(
+            notes = uiState.notebookStickyNotes,
+            onDismiss = { viewAllNotebookStickiesOpen = false },
+            onNewNoteClick = {
+                viewAllNotebookStickiesOpen = false
+                newNotebookStickyOpen = true
+            },
+            onNoteClick = {
+                viewAllNotebookStickiesOpen = false
+                editingNotebookSticky = it
+            },
+            onToggleProminence = onToggleNotebookStickyNoteProminence,
+            onMoveNote = onMoveNotebookStickyNote,
+            onDeleteNote = {
+                viewAllNotebookStickiesOpen = false
+                deletingNotebookSticky = it
+            },
+        )
+    }
+
+    deletingNotebookSticky?.let { sticky ->
+        VaultConfirmModal(
+            title = "Delete sticky note?",
+            message = "Are you sure you want to delete this sticky note? This action cannot be undone.",
+            confirmLabel = "Delete",
+            dismissLabel = "Cancel",
+            icon = Icons.Rounded.Delete,
+            onDismiss = { deletingNotebookSticky = null },
+            onConfirm = {
+                onDeleteNotebookStickyNote(sticky.id)
+                deletingNotebookSticky = null
+            },
+        )
+    }
 }
 
 @Composable
@@ -1075,6 +1165,10 @@ private fun StudyMobileWebContent(
     onReorder: suspend (List<String>) -> Boolean,
     listState: LazyListState,
     corpusTitle: String = "Study",
+    currentFolderMode: String = FOLDER_MODE_STUDY,
+    onNewStickyClick: () -> Unit = {},
+    onViewAllStickiesClick: () -> Unit = {},
+    onStickyClick: (NotebookStickyNoteEntity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = VaultThemeTokens.colors
@@ -1150,6 +1244,17 @@ private fun StudyMobileWebContent(
                 ) {
                     Text("Done", color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.W700)
                 }
+            }
+        }
+
+        if (currentFolderMode == FOLDER_MODE_NOTEBOOK && !searching) {
+            item(key = "corpus_notebook_sticky_notes") {
+                NotebookStickyNotesSection(
+                    notes = uiState.notebookStickyNotes,
+                    onNewClick = onNewStickyClick,
+                    onViewAllClick = onViewAllStickiesClick,
+                    onNoteClick = onStickyClick,
+                )
             }
         }
 

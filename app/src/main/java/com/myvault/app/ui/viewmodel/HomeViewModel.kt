@@ -7,6 +7,7 @@ import com.myvault.app.data.local.DatabaseSeeder
 import com.myvault.app.data.repository.AttachmentRepository
 import com.myvault.app.data.repository.FolderRepository
 import com.myvault.app.data.repository.FolderStickyNoteRepository
+import com.myvault.app.data.repository.NotebookStickyNoteRepository
 import com.myvault.app.data.repository.HomeSnapshotRepository
 import com.myvault.app.data.repository.DashboardActivityRepository
 import com.myvault.app.ui.model.StudyOrganisationState
@@ -23,6 +24,7 @@ import com.myvault.app.data.quran.QuranReflectionItem
 import com.myvault.app.data.quran.QuranReflectionSummary
 import com.myvault.app.data.quran.QURAN_REFLECTION_FOLDER_NAME
 import com.myvault.app.data.local.entity.FolderEntity
+import com.myvault.app.data.local.entity.NotebookStickyNoteEntity
 import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
@@ -68,6 +70,7 @@ data class HomeUiState(
     val quranContinue: HomeQuranContinue? = null,
     val studyOrganisation: StudyOrganisationState = StudyOrganisationState(),
     val studyOrganisationError: String? = null,
+    val notebookStickyNotes: List<NotebookStickyNoteEntity> = emptyList(),
 )
 
 data class HomeQuranContinue(
@@ -90,6 +93,7 @@ class HomeViewModel @Inject constructor(
     seeder: DatabaseSeeder,
     private val folderRepository: FolderRepository,
     private val stickyNoteRepository: FolderStickyNoteRepository,
+    private val notebookStickyNoteRepository: NotebookStickyNoteRepository,
     private val noteRepository: NoteRepository,
     private val attachmentRepository: AttachmentRepository,
     private val searchRepository: SearchRepository,
@@ -198,10 +202,11 @@ class HomeViewModel @Inject constructor(
 
     val notebookUiState: StateFlow<HomeUiState> = combine(
         homeContentForMode(FOLDER_MODE_NOTEBOOK),
+        notebookStickyNoteRepository.observeAll(),
         searchQuery,
         searchResults,
         vaultPreferences.userPreferences,
-    ) { content, query, results, preferences ->
+    ) { content, stickies, query, results, preferences ->
         content.toUiState(
             query = query,
             results = results,
@@ -212,7 +217,7 @@ class HomeViewModel @Inject constructor(
             quranReflectionSummary = QuranReflectionSummary(),
             quranReflectionItems = emptyList(),
             quranContinue = null,
-        )
+        ).copy(notebookStickyNotes = stickies)
     }
         .combine(dashboardActivityRepository.studyOrganisation) { state, organisation -> state.copy(studyOrganisation = organisation) }
         .combine(studyOrganisationError) { state, error -> state.copy(studyOrganisationError = error) }
@@ -397,6 +402,45 @@ class HomeViewModel @Inject constructor(
 
     fun createStickyNote(folderId: String, text: String) {
         viewModelScope.launch { stickyNoteRepository.create(folderId, text) }
+    }
+
+    fun createNotebookStickyNote(
+        text: String,
+        colorPreset: String = "yellow",
+        isProminent: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            notebookStickyNoteRepository.create(text, colorPreset, isProminent)
+        }
+    }
+
+    fun updateNotebookStickyNote(
+        id: String,
+        text: String,
+        colorPreset: String,
+        isProminent: Boolean,
+    ) {
+        viewModelScope.launch {
+            notebookStickyNoteRepository.update(id, text, colorPreset, isProminent)
+        }
+    }
+
+    fun deleteNotebookStickyNote(id: String) {
+        viewModelScope.launch {
+            notebookStickyNoteRepository.delete(id)
+        }
+    }
+
+    fun toggleNotebookStickyNoteProminence(id: String) {
+        viewModelScope.launch {
+            notebookStickyNoteRepository.toggleProminence(id)
+        }
+    }
+
+    fun moveNotebookStickyNote(id: String, delta: Int) {
+        viewModelScope.launch {
+            notebookStickyNoteRepository.moveItem(id, delta)
+        }
     }
 }
 

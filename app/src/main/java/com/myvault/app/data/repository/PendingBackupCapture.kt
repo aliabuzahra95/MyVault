@@ -68,6 +68,7 @@ internal suspend fun BackupCaptureDao.readBackupRecord(group: String, key: List<
         "course_folders.json" -> encode(courseFolders(query).singleOrNull()) { it.toJson() }
         "course_notes.json" -> encode(courseNotes(query).singleOrNull()) { it.toJson() }
         "course_sticky_notes.json" -> encode(courseStickyNotes(query).singleOrNull()) { it.toJson() }
+        "notebook_sticky_notes.json" -> encode(notebookStickyNotes(query).singleOrNull()) { it.toJson() }
         "pdf_reading_progress.json" -> encode(progress(query).singleOrNull()) { it.toJson() }
         "pdf_annotations.json" -> encode(annotations(query).singleOrNull()) { it.toJson() }
         "pdf_annotation_geometry.json" -> encode(geometry(query).singleOrNull()) { it.toJson() }

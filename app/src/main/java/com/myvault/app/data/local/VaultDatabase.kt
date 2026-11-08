@@ -9,6 +9,7 @@ import com.myvault.app.data.local.dao.BlockDao
 import com.myvault.app.data.local.dao.CourseDao
 import com.myvault.app.data.local.dao.FolderDao
 import com.myvault.app.data.local.dao.FolderStickyNoteDao
+import com.myvault.app.data.local.dao.NotebookStickyNoteDao
 import com.myvault.app.data.local.dao.KnowledgeTagDao
 import com.myvault.app.data.local.dao.NoteDao
 import com.myvault.app.data.local.dao.NoteTableDao
@@ -29,6 +30,7 @@ import com.myvault.app.data.local.entity.CourseNoteEntity
 import com.myvault.app.data.local.entity.CourseStickyNoteEntity
 import com.myvault.app.data.local.entity.FolderEntity
 import com.myvault.app.data.local.entity.FolderStickyNoteEntity
+import com.myvault.app.data.local.entity.NotebookStickyNoteEntity
 import com.myvault.app.data.local.entity.KnowledgeTagEntity
 import com.myvault.app.data.local.entity.KnowledgeTagLinkEntity
 import com.myvault.app.data.local.entity.NoteEntity
@@ -66,6 +68,7 @@ import com.myvault.app.data.local.dao.BackupGraphRestoreDao
     entities = [
         FolderEntity::class,
         FolderStickyNoteEntity::class,
+        NotebookStickyNoteEntity::class,
         NoteEntity::class,
         BlockEntity::class,
         TagEntity::class,
@@ -102,12 +105,13 @@ import com.myvault.app.data.local.dao.BackupGraphRestoreDao
         BackupGraphRestore::class,
         BackupGraphRestoreObject::class,
     ],
-    version = 36,
+    version = 37,
     exportSchema = true,
 )
 abstract class VaultDatabase : RoomDatabase() {
     abstract fun folderDao(): FolderDao
     abstract fun folderStickyNoteDao(): FolderStickyNoteDao
+    abstract fun notebookStickyNoteDao(): NotebookStickyNoteDao
     abstract fun noteDao(): NoteDao
     abstract fun blockDao(): BlockDao
     abstract fun tagDao(): TagDao
@@ -662,6 +666,33 @@ abstract class VaultDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = BackupGraphRestoreSchema.migrate(db)
         }
 
+        val MIGRATION_36_37 = object : Migration(36, 37) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS notebook_sticky_notes (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        text TEXT NOT NULL,
+                        colorPreset TEXT NOT NULL,
+                        isProminent INTEGER NOT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_notebook_sticky_notes_isProminent_sortOrder ON notebook_sticky_notes(isProminent, sortOrder)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_notebook_sticky_notes_sortOrder ON notebook_sticky_notes(sortOrder)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_notebook_sticky_notes_updatedAt ON notebook_sticky_notes(updatedAt)",
+                )
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -698,6 +729,7 @@ abstract class VaultDatabase : RoomDatabase() {
             MIGRATION_33_34,
             MIGRATION_34_35,
             MIGRATION_35_36,
+            MIGRATION_36_37,
         )
 
         private fun createNotesFtsTriggers(db: SupportSQLiteDatabase) {

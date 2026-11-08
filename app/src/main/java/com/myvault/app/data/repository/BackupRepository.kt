@@ -9,6 +9,7 @@ import com.myvault.app.data.local.dao.BlockDao
 import com.myvault.app.data.local.dao.CourseDao
 import com.myvault.app.data.local.dao.FolderDao
 import com.myvault.app.data.local.dao.FolderStickyNoteDao
+import com.myvault.app.data.local.dao.NotebookStickyNoteDao
 import com.myvault.app.data.local.dao.KnowledgeTagDao
 import com.myvault.app.data.local.dao.NoteDao
 import com.myvault.app.data.local.dao.NoteTableDao
@@ -31,6 +32,7 @@ import com.myvault.app.data.local.entity.CourseStickyNoteEntity
 import com.myvault.app.data.local.entity.FolderEntity
 import com.myvault.app.data.local.entity.normalizeFolderColorKey
 import com.myvault.app.data.local.entity.FolderStickyNoteEntity
+import com.myvault.app.data.local.entity.NotebookStickyNoteEntity
 import com.myvault.app.data.local.entity.KnowledgeTagEntity
 import com.myvault.app.data.local.entity.KnowledgeTagLinkEntity
 import com.myvault.app.data.local.entity.NoteEntity
@@ -90,6 +92,7 @@ class BackupRepository @Inject constructor(
     private val database: VaultDatabase,
     private val folderDao: FolderDao,
     private val folderStickyNoteDao: FolderStickyNoteDao,
+    private val notebookStickyNoteDao: NotebookStickyNoteDao,
     private val noteDao: NoteDao,
     private val blockDao: BlockDao,
     private val courseDao: CourseDao,
@@ -225,6 +228,7 @@ class BackupRepository @Inject constructor(
         val legacyCourseFolderIds = legacyCourseFolders.map { it.id }.toSet()
         val legacyCourseNotes = courseDao.getAllLegacyNotes().filter { it.courseId in courseIds && it.folderId in legacyCourseFolderIds }
         val legacyCourseStickyNotes = courseDao.getAllLegacyStickyNotes().filter { it.courseId in courseIds }
+        val notebookStickyNotes = notebookStickyNoteDao.getAll()
 
         return BackupSnapshot(
             courses = courses,
@@ -234,6 +238,7 @@ class BackupRepository @Inject constructor(
             legacyCourseStickyNotes = legacyCourseStickyNotes,
             folders = folders,
             folderStickyNotes = folderStickyNotes,
+            notebookStickyNotes = notebookStickyNotes,
             notes = notes,
             blocks = blocks,
             tags = tags,
@@ -288,6 +293,7 @@ class BackupRepository @Inject constructor(
         val legacyCourseFolders = entries.optionalJsonArray("course_folders.json")
         val legacyCourseNotes = entries.optionalJsonArray("course_notes.json")
         val legacyCourseStickyNotes = entries.optionalJsonArray("course_sticky_notes.json")
+        val notebookStickyNotes = entries.optionalJsonArray("notebook_sticky_notes.json")
         val knowledgeTags = entries.optionalJsonArray("knowledge_tags.json")
         val knowledgeTagLinks = entries.optionalJsonArray("knowledge_tag_links.json")
         entries["settings.json"]?.let { validateBackupSettings(JSONObject(it)) }
@@ -596,6 +602,9 @@ class BackupRepository @Inject constructor(
             val legacyCourseStickyNotes = entries.optionalJsonArray("course_sticky_notes.json")
                 .mapJson { it.toCourseStickyNoteEntity() }
                 .filter { it.courseId in restoredCourseIds && it.text.isNotBlank() }
+            val notebookStickyNotes = entries.optionalJsonArray("notebook_sticky_notes.json")
+                .mapJson { it.toNotebookStickyNoteEntity() }
+                .filter { it.id.isNotBlank() && it.text.isNotBlank() }
             val blocks = entries.requireJsonArray("blocks.json")
                 .mapJson { it.toBlockEntity() }
                 .filter { it.noteId in restoredNoteIds }
@@ -671,6 +680,7 @@ class BackupRepository @Inject constructor(
                 if (legacyCourseNotes.isNotEmpty()) courseDao.upsertLegacyNotes(legacyCourseNotes)
                 if (legacyCourseStickyNotes.isNotEmpty()) courseDao.upsertLegacyStickyNotes(legacyCourseStickyNotes)
                 if (folderStickyNotes.isNotEmpty()) folderStickyNoteDao.upsertAll(folderStickyNotes)
+                if (notebookStickyNotes.isNotEmpty()) notebookStickyNoteDao.upsertAll(notebookStickyNotes)
                 val changedNotes = changedRestoreRows(notes, noteDao.getAllIncludingDeleted()) { it.id }
                 if (changedNotes.isNotEmpty()) noteDao.upsertAll(changedNotes)
                 if (blocks.isNotEmpty()) blockDao.upsertAll(blocks)
@@ -1017,6 +1027,7 @@ private data class BackupSnapshot(
     val legacyCourseStickyNotes: List<CourseStickyNoteEntity>,
     val folders: List<FolderEntity>,
     val folderStickyNotes: List<FolderStickyNoteEntity>,
+    val notebookStickyNotes: List<NotebookStickyNoteEntity>,
     val notes: List<NoteEntity>,
     val blocks: List<BlockEntity>,
     val tags: List<TagEntity>,
@@ -1042,6 +1053,7 @@ private data class BackupSnapshot(
         destinationDir.writeJsonFile("course_sticky_notes.json", legacyCourseStickyNotes.toJsonArray { it.toJson() })
         destinationDir.writeJsonFile("folders.json", folders.toJsonArray { it.toBackupJsonObject() })
         destinationDir.writeJsonFile("folder_sticky_notes.json", folderStickyNotes.toJsonArray { it.toJson() })
+        destinationDir.writeJsonFile("notebook_sticky_notes.json", notebookStickyNotes.toJsonArray { it.toJson() })
         destinationDir.writeJsonFile("notes.json", notes.toJsonArray { it.toJson() })
         destinationDir.writeJsonFile("blocks.json", blocks.toJsonArray { it.toJson() })
         destinationDir.writeJsonFile("tags.json", tags.toJsonArray { it.toJson() })
@@ -1067,6 +1079,7 @@ private data class BackupSnapshot(
         zip.writeJson("course_sticky_notes.json", legacyCourseStickyNotes.toJsonArray { it.toJson() })
         zip.writeJson("folders.json", folders.toJsonArray { it.toBackupJsonObject() })
         zip.writeJson("folder_sticky_notes.json", folderStickyNotes.toJsonArray { it.toJson() })
+        zip.writeJson("notebook_sticky_notes.json", notebookStickyNotes.toJsonArray { it.toJson() })
         zip.writeJson("notes.json", notes.toJsonArray { it.toJson() })
         zip.writeJson("blocks.json", blocks.toJsonArray { it.toJson() })
         zip.writeJson("tags.json", tags.toJsonArray { it.toJson() })
@@ -1401,6 +1414,16 @@ internal fun FolderStickyNoteEntity.toJson(): JSONObject =
         .put("createdAt", createdAt)
         .put("updatedAt", updatedAt)
 
+internal fun NotebookStickyNoteEntity.toJson(): JSONObject =
+    JSONObject()
+        .put("id", id)
+        .put("text", text)
+        .put("colorPreset", colorPreset)
+        .put("isProminent", isProminent)
+        .put("sortOrder", sortOrder)
+        .put("createdAt", createdAt)
+        .put("updatedAt", updatedAt)
+
 internal fun NoteEntity.toJson(): JSONObject =
     JSONObject()
         .put("id", id)
@@ -1616,6 +1639,17 @@ private fun JSONObject.toFolderStickyNoteEntity(): FolderStickyNoteEntity =
         updatedAt = getLong("updatedAt"),
     )
 
+private fun JSONObject.toNotebookStickyNoteEntity(): NotebookStickyNoteEntity =
+    NotebookStickyNoteEntity(
+        id = getString("id"),
+        text = getString("text"),
+        colorPreset = optString("colorPreset", "yellow"),
+        isProminent = optBoolean("isProminent", false),
+        sortOrder = optInt("sortOrder", 0),
+        createdAt = optLong("createdAt", System.currentTimeMillis()),
+        updatedAt = optLong("updatedAt", System.currentTimeMillis()),
+    )
+
 internal fun JSONObject.toNoteEntity(): NoteEntity =
     NoteEntity(
         id = getString("id"),
@@ -1647,6 +1681,7 @@ internal fun normalizedGraphRestoreRow(group: String, row: JSONObject, attachmen
     "course_folders.json" -> row.toCourseFolderEntity().toJson()
     "course_notes.json" -> row.toCourseNoteEntity().toJson()
     "course_sticky_notes.json" -> row.toCourseStickyNoteEntity().toJson()
+    "notebook_sticky_notes.json" -> row.toNotebookStickyNoteEntity().toJson()
     "pdf_reading_progress.json" -> row.toPdfReadingProgressEntity().toJson()
     "pdf_annotations.json" -> row.toPdfAnnotationEntity().toJson()
     "pdf_annotation_geometry.json" -> (row.toPdfAnnotationSegmentEntityOrNull() ?: error("Invalid annotation geometry.")).toJson()

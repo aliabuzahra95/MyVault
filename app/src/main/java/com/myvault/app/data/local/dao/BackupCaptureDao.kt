@@ -22,6 +22,7 @@ interface BackupCaptureDao {
     @RawQuery suspend fun courseFolders(query: SupportSQLiteQuery): List<CourseFolderEntity>
     @RawQuery suspend fun courseNotes(query: SupportSQLiteQuery): List<CourseNoteEntity>
     @RawQuery suspend fun courseStickyNotes(query: SupportSQLiteQuery): List<CourseStickyNoteEntity>
+    @RawQuery suspend fun notebookStickyNotes(query: SupportSQLiteQuery): List<NotebookStickyNoteEntity>
     @RawQuery suspend fun progress(query: SupportSQLiteQuery): List<PdfReadingProgressEntity>
     @RawQuery suspend fun annotations(query: SupportSQLiteQuery): List<PdfAnnotationEntity>
     @RawQuery suspend fun geometry(query: SupportSQLiteQuery): List<PdfAnnotationSegmentEntity>

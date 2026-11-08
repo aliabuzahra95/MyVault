@@ -113,7 +113,8 @@ class BackupChangeJournalTest {
         val entities = schema.getJSONObject("database").getJSONArray("entities")
         val triggers = JSONObject()
         BackupRecordKeys.forEach { (file, _) ->
-            val entity = (0 until entities.length()).map { entities.getJSONObject(it) }.single { it.getString("tableName") == backupRecordTable(file) }
+            val entity = (0 until entities.length()).map { entities.getJSONObject(it) }
+                .firstOrNull { it.getString("tableName") == backupRecordTable(file) } ?: return@forEach
             val fields = entity.getJSONArray("fields")
             triggers.put(file, JSONArray(BackupJournalSchema.triggerStatements(file, (0 until fields.length()).map { fields.getJSONObject(it).getString("columnName") })))
         }

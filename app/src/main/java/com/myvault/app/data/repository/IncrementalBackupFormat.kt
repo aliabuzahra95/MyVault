@@ -16,6 +16,7 @@ internal val BackupRecordKeys = linkedMapOf(
     "folder_sticky_notes.json" to listOf("id"), "courses.json" to listOf("id"),
     "course_concept_cards.json" to listOf("id"), "course_folders.json" to listOf("id"),
     "course_notes.json" to listOf("id"), "course_sticky_notes.json" to listOf("id"),
+    "notebook_sticky_notes.json" to listOf("id"),
     "pdf_reading_progress.json" to listOf("attachmentId"), "pdf_annotations.json" to listOf("id"),
     "pdf_annotation_geometry.json" to listOf("annotationId", "orderIndex"),
     "source_backlinks.json" to listOf("id"), "knowledge_tags.json" to listOf("id"),

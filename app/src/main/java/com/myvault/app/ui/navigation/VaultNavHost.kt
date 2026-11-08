@@ -1053,6 +1053,11 @@ fun VaultNavHost(
                         quickBackupRecommended = preferences.quickBackupRecommended(),
                         dashboardFontSizeSp = preferences.dashboardFontSize.toDashboardFontSizeSp(),
                         currentFolderMode = FOLDER_MODE_NOTEBOOK,
+                        onCreateNotebookStickyNote = homeViewModel::createNotebookStickyNote,
+                        onUpdateNotebookStickyNote = homeViewModel::updateNotebookStickyNote,
+                        onDeleteNotebookStickyNote = homeViewModel::deleteNotebookStickyNote,
+                        onToggleNotebookStickyNoteProminence = homeViewModel::toggleNotebookStickyNoteProminence,
+                        onMoveNotebookStickyNote = homeViewModel::moveNotebookStickyNote,
                         fabBottomPadding = floatingActionBottomPadding,
                     )
                 },

@@ -8,6 +8,7 @@ import com.myvault.app.data.local.dao.BlockDao
 import com.myvault.app.data.local.dao.CourseDao
 import com.myvault.app.data.local.dao.FolderDao
 import com.myvault.app.data.local.dao.FolderStickyNoteDao
+import com.myvault.app.data.local.dao.NotebookStickyNoteDao
 import com.myvault.app.data.local.dao.KnowledgeTagDao
 import com.myvault.app.data.local.dao.NoteDao
 import com.myvault.app.data.local.dao.NoteTableDao
@@ -41,6 +42,9 @@ object AppModule {
 
     @Provides
     fun provideFolderStickyNoteDao(database: VaultDatabase): FolderStickyNoteDao = database.folderStickyNoteDao()
+
+    @Provides
+    fun provideNotebookStickyNoteDao(database: VaultDatabase): NotebookStickyNoteDao = database.notebookStickyNoteDao()
 
     @Provides
     fun provideNoteDao(database: VaultDatabase): NoteDao = database.noteDao()
