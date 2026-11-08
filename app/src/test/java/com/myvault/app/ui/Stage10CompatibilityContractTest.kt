@@ -22,15 +22,13 @@ class Stage10CompatibilityContractTest {
     }
 
     @Test
-    fun `dormant memorisation repeat choices remain engine only`() {
+    fun `dormant memorisation repeat choices remain model only and screens are decommissioned`() {
         val models = source("data/quran/memorization/MemorizationModels.kt")
-        val memoriseScreen = source("ui/screens/FrozenMemoriseScreen.kt")
-        val memoriseSession = source("ui/screens/FrozenMemoriseSession.kt")
 
         assertTrue(models.contains("Three(label = \"3x\", repeatCount = 3)"))
         assertTrue(models.contains("UntilStopped(label = \"Until stopped\", repeatCount = null)"))
-        assertFalse(memoriseScreen.contains("MemorizationRepeatMode"))
-        assertFalse(memoriseSession.contains("MemorizationRepeatMode"))
+        assertFalse(Files.exists(projectRoot.resolve("app/src/main/java/com/myvault/app/ui/screens/FrozenMemoriseScreen.kt")))
+        assertFalse(Files.exists(projectRoot.resolve("app/src/main/java/com/myvault/app/ui/screens/FrozenMemoriseSession.kt")))
     }
 
     private fun source(relativePath: String): String =

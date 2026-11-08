@@ -3,6 +3,7 @@ package com.myvault.app.ui
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,13 +25,11 @@ class DashboardSearchMemoriseRefinementContractTest {
     }
 
     @Test
-    fun `Quran search and whole Surah navigation use exact existing routes`() {
+    fun `Quran search uses exact existing routes and Memorise screen is decommissioned`() {
         val navigation = source("ui/navigation/VaultNavHost.kt")
-        val memorise = source("ui/screens/FrozenMemoriseScreen.kt")
         assertTrue(navigation.contains("onQuranClick = { verseKey ->"))
         assertTrue(navigation.contains("pendingQuranVerseKey = verseKey"))
-        assertTrue(memorise.contains("onOpenSurah(progress.surah.num, null)"))
-        assertTrue(memorise.contains("onWholeSurah(progress.surah.num)"))
+        assertFalse(Files.exists(projectRoot.resolve("app/src/main/java/com/myvault/app/ui/screens/FrozenMemoriseScreen.kt")))
     }
 
     private fun source(relativePath: String): String =

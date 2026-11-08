@@ -135,7 +135,6 @@ import com.myvault.app.ui.screens.FolderViewScreen
 import com.myvault.app.ui.screens.HomeScreen
 import com.myvault.app.ui.screens.LibraryFolderScreen
 import com.myvault.app.ui.screens.LibraryScreen
-import com.myvault.app.ui.screens.FrozenMemoriseScreen
 import com.myvault.app.ui.screens.DashboardOverviewScreen
 import com.myvault.app.ui.model.dashboardShortcuts
 import com.myvault.app.ui.model.DashboardShortcutKind
@@ -163,7 +162,6 @@ import com.myvault.app.ui.viewmodel.HomeUiState
 import com.myvault.app.ui.viewmodel.LibraryViewModel
 import com.myvault.app.ui.viewmodel.LibraryFolderItem
 import com.myvault.app.ui.viewmodel.LibraryUiState
-import com.myvault.app.ui.viewmodel.MemoriseViewModel
 import com.myvault.app.ui.viewmodel.NarrationViewModel
 import com.myvault.app.ui.viewmodel.NoteViewModel
 import com.myvault.app.ui.viewmodel.PdfActivityFeedViewModel
@@ -270,8 +268,6 @@ fun VaultNavHost(
     var pendingQuranVerseKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingReflectionNoteId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingReflectionVerseKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingMemoriseVerseKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingMemoriseAutoRecord by rememberSaveable { mutableStateOf(false) }
     var pendingCourseId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSettingsSection by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingLatestBackupNotice by remember { mutableStateOf<LatestBackupNotice?>(null) }
@@ -713,7 +709,6 @@ fun VaultNavHost(
                         VaultRootMode.Study,
                         VaultRootMode.Library,
                         VaultRootMode.Quran,
-                        VaultRootMode.Memorise,
                     )),
             drawerGesturesEnabled = currentRoute != VaultDestination.AttachmentViewer.route,
             menuVisible = currentRoute !in setOf(
@@ -729,7 +724,7 @@ fun VaultNavHost(
                 VaultDestination.AttachmentViewer.route,
             ) && !(currentRoute == VaultDestination.AttachmentViewer.route && attachmentViewerOwnsHeader) &&
                 !corpusSearchActive &&
-                !(currentRoute == VaultDestination.Knowledge.route && rootModes.getOrNull(selectedRootIndex) in setOf(VaultRootMode.Quran, VaultRootMode.Memorise)),
+                !(currentRoute == VaultDestination.Knowledge.route && rootModes.getOrNull(selectedRootIndex) == VaultRootMode.Quran),
             floatingOverlay = { drawerActive ->
                 LaunchedEffect(drawerActive) {
                     isDrawerOpenOrMoving = drawerActive
@@ -1227,12 +1222,6 @@ fun VaultNavHost(
                         onDownloadSurahAudio = quranViewModel::downloadSurahAudio,
                         loadAyahSearchIndex = quranViewModel::getAyahSearchIndex,
                         loadCorpusSearchIndex = quranViewModel::getCorpusSearchIndex,
-                        onMemoriseFromHere = { ayah ->
-                            quranViewModel.startMemorizingAyah(ayah)
-                            pendingMemoriseVerseKey = ayah.verseKey
-                            pendingMemoriseAutoRecord = true
-                            selectedIslamicRootMode = VaultRootMode.Memorise.name
-                        },
                         onPendingScrollHandled = {
                             quranViewModel.consumePendingScrollVerse()
                             pendingQuranVerseKey = null
@@ -1244,32 +1233,6 @@ fun VaultNavHost(
                             pendingReflectionVerseKey = null
                         },
                         showNavigationHeader = false,
-                    )
-                },
-                memoriseContent = {
-                    val memoriseViewModel: MemoriseViewModel = hiltViewModel()
-                    val memoriseState by memoriseViewModel.uiState.collectAsStateWithLifecycle()
-                    val memoriseSessionState by memoriseViewModel.sessionState.collectAsStateWithLifecycle()
-                    LaunchedEffect(pendingMemoriseVerseKey) {
-                        val verseKey = pendingMemoriseVerseKey ?: return@LaunchedEffect
-                        memoriseViewModel.openSession(verseKey, autoRecord = pendingMemoriseAutoRecord)
-                        pendingMemoriseVerseKey = null
-                        pendingMemoriseAutoRecord = false
-                    }
-                    FrozenMemoriseScreen(
-                        uiState = memoriseState,
-                        sessionState = memoriseSessionState,
-                        onOpenNavigation = onOpenNavigation,
-                        onOpenSession = memoriseViewModel::openSession,
-                        onOpenSurah = memoriseViewModel::openSurah,
-                        onOpenWholeSurah = memoriseViewModel::openWholeSurah,
-                        onCloseSession = memoriseViewModel::closeSession,
-                        onNextAyah = memoriseViewModel::openNextAyah,
-                        onConsumeAutoRecord = memoriseViewModel::consumeAutoRecordRequest,
-                        onSetStatus = memoriseViewModel::setStatus,
-                        onRecordAttempt = memoriseViewModel::recordAttempt,
-                        onRecordSurahAttempt = memoriseViewModel::recordSurahAttempt,
-                        onSurahPositionChanged = memoriseViewModel::updateSurahPosition,
                     )
                 },
                 libraryContent = {
@@ -2458,7 +2421,6 @@ private enum class VaultRootMode(val label: String, val icon: ImageVector) {
     Study("Study", Icons.AutoMirrored.Outlined.MenuBook),
     Library("Library", Icons.Outlined.LocalLibrary),
     Quran("Qur'an", Icons.Outlined.AutoStories),
-    Memorise("Memorise", Icons.Outlined.CheckCircleOutline),
     Personal("Personal", Icons.Outlined.PersonOutline),
 }
 
@@ -2598,7 +2560,7 @@ private fun buildExplorerSections(
                 },
                 canAdd = true,
             )
-            VaultRootMode.Quran, VaultRootMode.Memorise -> null
+            VaultRootMode.Quran -> null
         }
     }
 
@@ -2612,7 +2574,6 @@ private fun StudyLibraryPersonalShell(
     muslimNotebookContent: @Composable () -> Unit,
     studyContent: @Composable () -> Unit,
     quranContent: @Composable () -> Unit,
-    memoriseContent: @Composable () -> Unit,
     libraryContent: @Composable () -> Unit,
     personalContent: @Composable () -> Unit,
     personalLibraryContent: @Composable () -> Unit,
@@ -2662,7 +2623,6 @@ private fun StudyLibraryPersonalShell(
             VaultRootMode.MuslimNotebook -> muslimNotebookContent()
             VaultRootMode.Study -> studyContent()
             VaultRootMode.Quran -> quranContent()
-            VaultRootMode.Memorise -> memoriseContent()
             VaultRootMode.Library -> if (workspace == WORKSPACE_PERSONAL) personalLibraryContent() else libraryContent()
             VaultRootMode.Personal -> personalContent()
         }

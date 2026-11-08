@@ -197,7 +197,6 @@ internal fun FrozenQuranAyah(
     onEditReflection: (QuranReflectionItem) -> Unit,
     onCopy: () -> Unit,
     onToggleBookmark: () -> Unit,
-    onMore: () -> Unit,
     onWordClick: (QuranWord) -> Unit,
 ) {
     val colors = VaultThemeTokens.colors
@@ -322,7 +321,6 @@ internal fun FrozenQuranAyah(
                 item { FrozenAyahAction("Reflect", Icons.Outlined.EditNote, false, onReflect) }
                 item { FrozenAyahAction("Copy", Icons.Rounded.ContentCopy, false, onCopy) }
                 item { FrozenAyahAction(if (isBookmarked) "Remove" else "Bookmark", if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder, false, onToggleBookmark) }
-                item { FrozenAyahAction("More", Icons.Outlined.MoreHoriz, false, onMore) }
             }
         }
         HorizontalDivider(color = colors.border.copy(alpha = 0.55f), thickness = 1.dp)
@@ -558,18 +556,6 @@ internal fun QuranRecentLocationsSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun QuranAyahMoreSheet(
-    ayah: QuranAyah?,
-    onDismiss: () -> Unit,
-    onMemoriseFromHere: () -> Unit,
-) {
-    if (ayah == null) return
-    FrozenQuranActionSheet(title = "Ayah ${ayah.ayahNumber}", onDismiss = onDismiss) {
-        FrozenQuranSheetRow("Memorise from here", Icons.Outlined.LibraryBooks, onMemoriseFromHere)
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

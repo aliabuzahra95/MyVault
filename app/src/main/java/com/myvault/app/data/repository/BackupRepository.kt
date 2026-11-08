@@ -1639,7 +1639,7 @@ private fun JSONObject.toFolderStickyNoteEntity(): FolderStickyNoteEntity =
         updatedAt = getLong("updatedAt"),
     )
 
-private fun JSONObject.toNotebookStickyNoteEntity(): NotebookStickyNoteEntity =
+internal fun JSONObject.toNotebookStickyNoteEntity(): NotebookStickyNoteEntity =
     NotebookStickyNoteEntity(
         id = getString("id"),
         text = getString("text"),

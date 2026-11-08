@@ -96,7 +96,7 @@ class AskAiSurfaceDecommissionContractTest {
 
         val database = source("data/local/VaultDatabase.kt")
         val backup = source("data/repository/BackupRepository.kt")
-        assertTrue(database.contains("version = 30"))
+        assertTrue(database.contains("version = 37"))
         assertTrue(database.contains("DROP TABLE IF EXISTS ai_messages"))
         assertTrue(database.contains("DROP TABLE IF EXISTS home_chat_history"))
         assertTrue(database.contains("DROP TABLE IF EXISTS library_ai_file_cache"))
@@ -168,17 +168,16 @@ class AskAiSurfaceDecommissionContractTest {
     }
 
     @Test
-    fun `Quran AI Listen remains protected behind the Memorise handoff`() {
+    fun `Quran AI Listen and Memorise are decommissioned`() {
         val reader = source("ui/quran/QuranReaderSurface.kt")
         val navigation = source("ui/navigation/VaultNavHost.kt")
-        val listenSheet = source("ui/quran/QuranMemorizationSheets.kt")
 
-        assertTrue(reader.contains("onMemoriseFromHere"))
+        assertFalse(reader.contains("onMemoriseFromHere"))
         assertFalse(reader.contains("QuranAiListenSheet("))
-        assertTrue(navigation.contains("pendingMemoriseVerseKey"))
-        assertTrue(navigation.contains("VaultRootMode.Memorise.name"))
-        assertTrue(listenSheet.contains("QuranMemorizationRecorder"))
-        assertTrue(listenSheet.contains("SpeechRecognitionProviderType"))
+        assertFalse(navigation.contains("pendingMemoriseVerseKey"))
+        assertFalse(navigation.contains("VaultRootMode.Memorise"))
+        assertFalse(Files.exists(mainSource("ui/quran/QuranMemorizationSheets.kt")))
+        assertFalse(Files.exists(mainSource("data/quran/memorization/QuranMemorizationRecorder.kt")))
     }
 
     private fun source(relativePath: String): String =

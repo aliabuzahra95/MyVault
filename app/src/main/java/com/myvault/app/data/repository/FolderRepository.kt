@@ -18,6 +18,7 @@ import com.myvault.app.data.local.entity.FOLDER_MODE_LIBRARY
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL_LIBRARY
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
 import com.myvault.app.data.local.entity.FolderEntity
+import com.myvault.app.data.local.entity.NOTEBOOK_ROOT_FOLDER_NAME
 import com.myvault.app.data.local.entity.normalizeFolderColorKey
 import com.myvault.app.ui.components.VaultTreeItem
 import com.myvault.app.ui.components.VaultTreeItemType
@@ -186,10 +187,14 @@ class FolderRepository @Inject constructor(
     }
 
     suspend fun renameFolder(folderId: String, name: String) {
+        val folder = folderDao.getAll().firstOrNull { it.id == folderId } ?: return
+        if (folder.name == NOTEBOOK_ROOT_FOLDER_NAME) return
         folderDao.updateName(folderId, name.ifBlank { "Untitled folder" }, System.currentTimeMillis())
     }
 
     suspend fun updateFolderDetails(folderId: String, name: String, description: String?) {
+        val folder = folderDao.getAll().firstOrNull { it.id == folderId } ?: return
+        if (folder.name == NOTEBOOK_ROOT_FOLDER_NAME) return
         folderDao.updateDetails(
             id = folderId,
             name = name.ifBlank { "Untitled folder" },
@@ -199,6 +204,8 @@ class FolderRepository @Inject constructor(
     }
 
     suspend fun updateFolderColor(folderId: String, colorKey: String?) {
+        val folder = folderDao.getAll().firstOrNull { it.id == folderId } ?: return
+        if (folder.name == NOTEBOOK_ROOT_FOLDER_NAME) return
         folderDao.updateColorKey(
             id = folderId,
             colorKey = normalizeFolderColorKey(colorKey),
@@ -209,6 +216,7 @@ class FolderRepository @Inject constructor(
     suspend fun moveFolder(folderId: String, parentId: String?) {
         val folders = folderDao.getAll()
         val folder = folders.firstOrNull { it.id == folderId } ?: return
+        if (folder.name == NOTEBOOK_ROOT_FOLDER_NAME) return
         val oldParentId = folder.parentId
         val descendantIds = descendantFolderIds(folderId, folders).toSet()
         if (parentId == folderId || parentId in descendantIds) return
@@ -233,6 +241,7 @@ class FolderRepository @Inject constructor(
     suspend fun moveFolderWithinSiblings(folderId: String, direction: Int) {
         val folders = folderDao.getAll()
         val folder = folders.firstOrNull { it.id == folderId } ?: return
+        if (folder.name == NOTEBOOK_ROOT_FOLDER_NAME) return
         val siblings = folders
             .filter { it.parentId == folder.parentId }
             .sortedWith(compareBy<FolderEntity> { it.orderIndex }.thenBy { it.name.lowercase() })
@@ -307,6 +316,8 @@ class FolderRepository @Inject constructor(
     }
 
     suspend fun deleteFolderTree(folderId: String) {
+        val root = folderDao.getAll().firstOrNull { it.id == folderId } ?: return
+        if (root.name == NOTEBOOK_ROOT_FOLDER_NAME) return
         database.withTransaction {
             val folders = folderDao.getAll()
             val folderIds = descendantFolderIds(folderId, folders) + folderId

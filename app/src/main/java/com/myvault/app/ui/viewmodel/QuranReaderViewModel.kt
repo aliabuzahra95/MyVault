@@ -444,17 +444,6 @@ class QuranReaderViewModel @Inject constructor(
 
     suspend fun getCorpusSearchIndex(): List<QuranCorpusSearchItem> = quranTextRepository.getCorpusSearchIndex()
 
-    fun startMemorizingAyah(ayah: QuranAyah) {
-        updateMemorizationRecord(ayah) { existing, now ->
-            (existing ?: ayah.toMemorizationRecord(now)).copy(
-                lastReviewedAt = now,
-                reviewCount = (existing?.reviewCount ?: 0).coerceAtLeast(0),
-                isMemorising = true,
-                updatedAt = now,
-            )
-        }
-    }
-
     fun setArabicFontPercentFromSlider(percent: Int) {
         setArabicFontPercent(percent)
     }

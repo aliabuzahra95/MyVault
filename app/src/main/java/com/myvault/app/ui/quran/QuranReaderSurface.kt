@@ -88,7 +88,6 @@ internal fun QuranReaderSurface(
     onChooseOtherReciter: () -> Unit,
     onRefreshAudioDownloads: (AudioReciterUiModel) -> Unit,
     onDownloadSurahAudio: (AudioReciterUiModel, Int) -> Unit,
-    onMemoriseFromHere: (QuranAyah) -> Unit,
     onPendingScrollHandled: () -> Unit,
     requestedReflectionNoteId: String? = null,
     requestedReflectionVerseKey: String? = null,
@@ -106,7 +105,6 @@ internal fun QuranReaderSurface(
     var bookmarksOpen by rememberSaveable { mutableStateOf(false) }
     var recentsOpen by rememberSaveable { mutableStateOf(false) }
     var downloadsOpen by rememberSaveable { mutableStateOf(false) }
-    var moreTargetKey by rememberSaveable { mutableStateOf<String?>(null) }
     var reflectionTargetKey by rememberSaveable { mutableStateOf<String?>(null) }
     var reflectionEditTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(requestedReflectionNoteId, requestedReflectionVerseKey, uiState.reflectionsByVerse, uiState.ayahs, uiState.loading) {
@@ -131,13 +129,12 @@ internal fun QuranReaderSurface(
 
     BackHandler(
         enabled = uiState.expandedTafsirVerseKey != null || optionsOpen || overflowOpen || bookmarksOpen || recentsOpen || downloadsOpen ||
-            moreTargetKey != null || reflectionTargetKey != null || selectedWordId != null,
+            reflectionTargetKey != null || selectedWordId != null,
     ) {
         when {
             uiState.expandedTafsirVerseKey != null -> onToggleTafsir(uiState.expandedTafsirVerseKey)
             selectedWordId != null -> selectedWordId = null
             reflectionTargetKey != null -> reflectionTargetKey = null
-            moreTargetKey != null -> moreTargetKey = null
             downloadsOpen -> downloadsOpen = false
             recentsOpen -> recentsOpen = false
             bookmarksOpen -> bookmarksOpen = false
@@ -244,7 +241,6 @@ internal fun QuranReaderSurface(
                             },
                             onCopy = { clipboard.setText(AnnotatedString("${uiState.selectedSurah.name} ${uiState.selectedSurah.num}:${ayah.ayahNumber}\n\n${ayah.arabicText}")) },
                             onToggleBookmark = { onToggleBookmark(ayah.verseKey) },
-                            onMore = { moreTargetKey = ayah.verseKey },
                             onWordClick = { selectedWordId = it.wordId },
                         )
                     }
@@ -362,12 +358,6 @@ internal fun QuranReaderSurface(
                 reflectionTargetKey = null
                 reflectionEditTargetId = null
             },
-        )
-        val moreAyah = uiState.ayahs.firstOrNull { it.verseKey == moreTargetKey }
-        QuranAyahMoreSheet(
-            ayah = moreAyah,
-            onDismiss = { moreTargetKey = null },
-            onMemoriseFromHere = { moreAyah?.let(onMemoriseFromHere); moreTargetKey = null },
         )
         val selectedWord = selectedWordId?.let { id -> uiState.ayahs.asSequence().flatMap { it.words.asSequence() }.firstOrNull { it.wordId == id } }
         QuranWordInfoSheet(selectedWord, onDismiss = { selectedWordId = null })
