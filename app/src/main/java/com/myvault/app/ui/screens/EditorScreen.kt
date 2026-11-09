@@ -1,6 +1,13 @@
 package com.myvault.app.ui.screens
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.myvault.app.data.dictation.DictationCoordinator
+import com.myvault.app.data.dictation.DictationEngineType
+import com.myvault.app.data.dictation.DictationStatus
+import com.myvault.app.ui.components.DictationStatusBar
 import android.content.ClipboardManager as AndroidClipboardManager
 import android.net.Uri
 import android.text.Spanned
@@ -83,6 +90,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -215,6 +223,8 @@ fun EditorScreen(
     narrationMiniPlayerVisible: Boolean = false,
     narrationMiniPlayerHeight: androidx.compose.ui.unit.Dp = 0.dp,
     narrationState: NarrationUiState = NarrationUiState(),
+    initialDictationEngine: String = "whisper",
+    onDictationEngineChange: (String) -> Unit = {},
 ) {
     val colors = VaultThemeTokens.colors
     val context = LocalContext.current
@@ -299,10 +309,40 @@ fun EditorScreen(
     val notebookPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         uri?.let { onNotebookExport(notebookDocumentAction, notebookConfig, it) }
     }
+    val dictationCoordinator = remember(context) {
+        DictationCoordinator(context, editorScope).apply {
+            setEngine(DictationEngineType.fromStoredValue(initialDictationEngine))
+        }
+    }
+    val dictationState by dictationCoordinator.uiState.collectAsState()
+
+    DisposableEffect(noteId) {
+        onDispose {
+            dictationCoordinator.cancelDictation()
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            val currentCursor = bodyValue.selection.min
+            val selLen = (bodyValue.selection.max - bodyValue.selection.min).coerceAtLeast(0)
+            dictationCoordinator.startDictation(
+                noteId = noteId ?: "",
+                cursorPosition = currentCursor,
+                selectionLength = selLen,
+            )
+        } else {
+            Toast.makeText(context, "Microphone permission is required to dictate notes.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val supportedTools = remember {
         listOf(
             EditorTool.Undo,
             EditorTool.Redo,
+            EditorTool.Dictation,
             EditorTool.Paragraph,
             EditorTool.Bold,
             EditorTool.Italic,
@@ -450,6 +490,7 @@ fun EditorScreen(
     }
     val activeTools = buildSet {
         addAll(activeVaultToolsForSelection(safeBodyValue, styleMarks, pendingInlineStyles))
+        if (dictationState.isRecording) add(EditorTool.Dictation)
         if (paragraphStyleOpen) add(EditorTool.Paragraph)
         if (safeBodyValue.currentLineStartsWith("• ")) add(EditorTool.BulletList)
         if (safeBodyValue.currentLineMatches(Regex("^\\d+\\.\\s.*"))) add(EditorTool.NumberedList)
@@ -763,6 +804,60 @@ fun EditorScreen(
         pendingInlineStyles = null
     }
 
+    fun insertDictatedText(text: String, targetNoteId: String, cursor: Int, selLen: Int) {
+        if (noteId != targetNoteId || text.isBlank()) return
+
+        val safeCurrent = sanitizeVaultTextFieldValue(bodyValue)
+        val currentText = safeCurrent.text
+        val insertPos = cursor.coerceIn(0, currentText.length)
+        val replaceEnd = (insertPos + selLen).coerceIn(insertPos, currentText.length)
+
+        val cleanText = text.trim()
+        val needsLeadingSpace = insertPos > 0 &&
+            !currentText[insertPos - 1].isWhitespace() &&
+            currentText[insertPos - 1] != '\n'
+
+        val formattedText = if (needsLeadingSpace) " $cleanText" else cleanText
+
+        val prefix = currentText.substring(0, insertPos)
+        val suffix = currentText.substring(replaceEnd)
+        val newText = prefix + formattedText + suffix
+        val newCursorPos = prefix.length + formattedText.length
+
+        val newFieldValue = TextFieldValue(
+            text = newText,
+            selection = TextRange(newCursorPos),
+        )
+
+        updateBody(newFieldValue)
+        bodyFocusRequester.requestFocus()
+    }
+
+    fun toggleDictation() {
+        if (dictationState.isRecording) {
+            dictationCoordinator.stopDictation { text, targetNoteId, cursor, selLen ->
+                insertDictatedText(text, targetNoteId, cursor, selLen)
+            }
+        } else if (!dictationState.isProcessing) {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+
+            if (hasPermission) {
+                val currentCursor = bodyValue.selection.min
+                val selLen = (bodyValue.selection.max - bodyValue.selection.min).coerceAtLeast(0)
+                dictationCoordinator.startDictation(
+                    noteId = noteId ?: "",
+                    cursorPosition = currentCursor,
+                    selectionLength = selLen,
+                )
+            } else {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
     fun applyTool(tool: EditorTool) {
         when (tool) {
             EditorTool.Undo -> {
@@ -771,6 +866,10 @@ fun EditorScreen(
             }
             EditorTool.Redo -> {
                 redoEditorChange()
+                return
+            }
+            EditorTool.Dictation -> {
+                toggleDictation()
                 return
             }
             EditorTool.Paragraph -> {
@@ -895,6 +994,20 @@ fun EditorScreen(
                         },
                     )
                 }
+                DictationStatusBar(
+                    state = dictationState,
+                    onStopClick = {
+                        dictationCoordinator.stopDictation { text, targetNoteId, cursor, selLen ->
+                            insertDictatedText(text, targetNoteId, cursor, selLen)
+                        }
+                    },
+                    onCancelClick = { dictationCoordinator.cancelDictation() },
+                    onEngineSelect = { engine ->
+                        dictationCoordinator.setEngine(engine)
+                        onDictationEngineChange(engine.storedValue)
+                    },
+                    onDismissError = { dictationCoordinator.dismissError() },
+                )
                 Box {
                     EditorToolbar(
                         modifier = Modifier.onSizeChanged { formattingToolbarHeightPx = it.height },
@@ -903,6 +1016,7 @@ fun EditorScreen(
                         disabledTools = buildSet {
                             if (!canUndo) add(EditorTool.Undo)
                             if (!canRedo) add(EditorTool.Redo)
+                            if (dictationState.isProcessing) add(EditorTool.Dictation)
                         },
                         onToolClick = { applyTool(it) },
                     )

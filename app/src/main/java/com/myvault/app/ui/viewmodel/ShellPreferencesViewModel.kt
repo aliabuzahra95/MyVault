@@ -83,6 +83,10 @@ class ShellPreferencesViewModel @Inject constructor(
         viewModelScope.launch { preferences.setTheme(mode) }
     }
 
+    fun setDictationEngine(engine: String) {
+        viewModelScope.launch { preferences.setDictationEngine(engine) }
+    }
+
     fun setWorkspace(workspace: String) {
         viewModelScope.launch { preferences.setWorkspace(workspace) }
     }

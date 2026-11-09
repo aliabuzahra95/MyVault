@@ -1,0 +1,348 @@
+package com.myvault.app.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.myvault.app.data.dictation.DictationEngineType
+import com.myvault.app.data.dictation.DictationStatus
+import com.myvault.app.data.dictation.DictationUiState
+import com.myvault.app.ui.theme.VaultShapes
+import com.myvault.app.ui.theme.VaultThemeTokens
+
+@Composable
+fun DictationStatusBar(
+    state: DictationUiState,
+    onStopClick: () -> Unit,
+    onCancelClick: () -> Unit,
+    onEngineSelect: (DictationEngineType) -> Unit,
+    onDismissError: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VaultThemeTokens.colors
+    val errorColor = Color(0xFFE53935)
+    var engineMenuOpen by remember { mutableStateOf(false) }
+
+    AnimatedVisibility(
+        visible = state.isActive || state.status == DictationStatus.Error,
+        enter = fadeIn(tween(140)) + slideInVertically(tween(140)) { it / 2 },
+        exit = fadeOut(tween(120)) + slideOutVertically(tween(120)) { it / 2 },
+        modifier = modifier.testTag("DictationStatusBar"),
+    ) {
+        val borderColor: Color = when {
+            state.isRecording -> colors.accent.copy(alpha = 0.5f)
+            state.status == DictationStatus.Error -> errorColor.copy(alpha = 0.5f)
+            else -> colors.border
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            color = colors.elevated,
+            shape = VaultShapes.sm,
+            border = BorderStroke(1.dp, borderColor),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                // Left: Indicator + Timer / Status
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f, fill = false),
+                ) {
+                    when (state.status) {
+                        DictationStatus.Listening -> {
+                            RecordingPulseDot()
+                            val minutes = state.elapsedSeconds / 60
+                            val seconds = state.elapsedSeconds % 60
+                            val timeStr = "%02d:%02d".format(minutes, seconds)
+                            Text(
+                                text = timeStr,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = colors.text,
+                            )
+                            // Live waveform amplitude bars
+                            AudioWaveformBars(amplitude = state.audioAmplitude)
+                        }
+                        DictationStatus.Processing -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.accent,
+                            )
+                            Text(
+                                text = "Transcribing speech...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary,
+                            )
+                        }
+                        DictationStatus.Completed -> {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = "Completed",
+                                modifier = Modifier.size(16.dp),
+                                tint = colors.accent,
+                            )
+                            Text(
+                                text = "Inserted",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accent,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        DictationStatus.Error -> {
+                            Icon(
+                                Icons.Rounded.ErrorOutline,
+                                contentDescription = "Error",
+                                modifier = Modifier.size(16.dp),
+                                tint = errorColor,
+                            )
+                            Text(
+                                text = state.errorMessage ?: "Dictation failed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = errorColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "Starting microphone...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textMuted,
+                            )
+                        }
+                    }
+                }
+
+                // Center / Engine Badge
+                Box {
+                    Surface(
+                        onClick = {
+                            if (!state.isRecording && !state.isProcessing) {
+                                engineMenuOpen = true
+                            }
+                        },
+                        shape = RoundedCornerShape(6.dp),
+                        color = colors.inset,
+                        border = BorderStroke(0.5.dp, colors.border),
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    ) {
+                        Text(
+                            text = state.engine.shortName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = engineMenuOpen,
+                        onDismissRequest = { engineMenuOpen = false },
+                    ) {
+                        DictationEngineType.entries.forEach { engineType ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = engineType.displayName,
+                                        fontWeight = if (engineType == state.engine) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    engineMenuOpen = false
+                                    onEngineSelect(engineType)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // Right: Action buttons (Stop / Cancel / Dismiss)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (state.isRecording) {
+                        // Stop & Insert button
+                        Surface(
+                            onClick = onStopClick,
+                            shape = RoundedCornerShape(6.dp),
+                            color = colors.accentSoft,
+                            border = BorderStroke(1.dp, colors.accentBorder),
+                            modifier = Modifier.testTag("DictationStopButton"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Done",
+                                    modifier = Modifier.size(13.dp),
+                                    tint = colors.accent,
+                                )
+                                Text(
+                                    text = "Done",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.accent,
+                                )
+                            }
+                        }
+
+                        // Cancel button
+                        Surface(
+                            onClick = onCancelClick,
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color.Transparent,
+                            modifier = Modifier.size(28.dp).testTag("DictationCancelButton"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Cancel",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = colors.textMuted,
+                                )
+                            }
+                        }
+                    } else if (state.status == DictationStatus.Error) {
+                        Surface(
+                            onClick = onDismissError,
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color.Transparent,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Dismiss",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = colors.textSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingPulseDot() {
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val alpha by infiniteTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "dotAlpha",
+    )
+
+    Box(
+        modifier = Modifier
+            .size(9.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFE53935).copy(alpha = alpha)),
+    )
+}
+
+@Composable
+private fun AudioWaveformBars(amplitude: Float) {
+    val colors = VaultThemeTokens.colors
+    val clamped = amplitude.coerceIn(0f, 1f)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.height(14.dp),
+    ) {
+        val bar1Height = (4.dp + (10.dp * (clamped * 0.7f))).coerceIn(4.dp, 14.dp)
+        val bar2Height = (4.dp + (10.dp * clamped)).coerceIn(4.dp, 14.dp)
+        val bar3Height = (4.dp + (10.dp * (clamped * 0.85f))).coerceIn(4.dp, 14.dp)
+        val bar4Height = (4.dp + (10.dp * (clamped * 0.5f))).coerceIn(4.dp, 14.dp)
+
+        Box(
+            modifier = Modifier
+                .size(width = 2.5.dp, height = bar1Height)
+                .clip(CircleShape)
+                .background(colors.accent.copy(alpha = 0.7f)),
+        )
+        Box(
+            modifier = Modifier
+                .size(width = 2.5.dp, height = bar2Height)
+                .clip(CircleShape)
+                .background(colors.accent),
+        )
+        Box(
+            modifier = Modifier
+                .size(width = 2.5.dp, height = bar3Height)
+                .clip(CircleShape)
+                .background(colors.accent.copy(alpha = 0.85f)),
+        )
+        Box(
+            modifier = Modifier
+                .size(width = 2.5.dp, height = bar4Height)
+                .clip(CircleShape)
+                .background(colors.accent.copy(alpha = 0.6f)),
+        )
+    }
+}

@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
@@ -152,6 +153,7 @@ fun SettingsScreen(
     onDefaultNoteViewSelected: (String) -> Unit = {},
     azureSpeechSettings: AzureSpeechSettings = AzureSpeechSettings(),
     onNarrationProviderSelected: (String) -> Unit = {},
+    onDictationEngineSelected: (String) -> Unit = {},
     onAzureSpeechSettingsSaved: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onSecurityLockChanged: (Boolean) -> Unit = {},
     onSecurityLockTimeoutSelected: (Long) -> Unit = {},
@@ -238,6 +240,7 @@ fun SettingsScreen(
             onFullFiles = { onShowFullFileTitlesChanged(!preferences.showFullFileTitles) },
             onDefaultView = { choiceDialog = "default_view" },
             onNarration = { choiceDialog = "narration" },
+            onDictationEngine = { choiceDialog = "dictation" },
         )
         FrozenSettingsDestination.Theme -> FrozenThemeSettings(
             preferences = preferences,
@@ -311,6 +314,7 @@ fun SettingsScreen(
         "preview" -> FrozenChoiceDialog("Note preview", listOf(SettingsChoice("off", "Off"), SettingsChoice("one", "1 line"), SettingsChoice("two", "2 lines")), preferences.notePreview, { choiceDialog = null }) { onNotePreviewSelected(it); choiceDialog = null }
         "default_view" -> FrozenChoiceDialog("Default note view", listOf(SettingsChoice("reading", "Reading"), SettingsChoice("editing", "Editing")), preferences.defaultNoteView, { choiceDialog = null }) { onDefaultNoteViewSelected(it); choiceDialog = null }
         "narration" -> FrozenChoiceDialog("Default Listen provider", NarrationProvider.entries.map { SettingsChoice(it.storedValue, it.label) }, preferences.narrationProvider, { choiceDialog = null }) { onNarrationProviderSelected(it); choiceDialog = null }
+        "dictation" -> FrozenChoiceDialog("Voice dictation engine", com.myvault.app.data.dictation.DictationEngineType.entries.map { SettingsChoice(it.storedValue, it.displayName) }, preferences.dictationEngine, { choiceDialog = null }) { onDictationEngineSelected(it); choiceDialog = null }
         "lock_timer" -> SettingsLongChoiceDialog("Auto-lock timer", listOf(SettingsLongChoice(30_000L, "30 seconds"), SettingsLongChoice(60_000L, "1 minute"), SettingsLongChoice(300_000L, "5 minutes"), SettingsLongChoice(1_800_000L, "30 minutes"), SettingsLongChoice(3_600_000L, "1 hour")), preferences.securityLockTimeoutMs, { choiceDialog = null }) { onSecurityLockTimeoutSelected(it); choiceDialog = null }
     }
     if (azureEditorOpen) AzureSpeechSettingsDialog(azureSpeechSettings, { azureEditorOpen = false }) { key, region, voice, arabic -> onAzureSpeechSettingsSaved(key, region, voice, arabic); azureEditorOpen = false }
@@ -344,6 +348,7 @@ private fun FrozenSettingsMain(
     onFullFiles: () -> Unit,
     onDefaultView: () -> Unit,
     onNarration: () -> Unit,
+    onDictationEngine: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     FrozenSettingsPage(
@@ -379,6 +384,12 @@ private fun FrozenSettingsMain(
         }
         frozenSection("READING & LISTENING") {
             FrozenSettingsRow(Icons.Rounded.Headphones, "Default Listen provider", value = NarrationProvider.fromStoredValue(preferences.narrationProvider).label, onClick = onNarration)
+            FrozenSettingsRow(
+                Icons.Rounded.Mic,
+                "Voice dictation engine",
+                value = com.myvault.app.data.dictation.DictationEngineType.fromStoredValue(preferences.dictationEngine).displayName,
+                onClick = onDictationEngine,
+            )
             FrozenSettingsRow(
                 Icons.Rounded.VolumeUp,
                 "Azure Speech",

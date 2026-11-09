@@ -1,0 +1,322 @@
+package com.myvault.app.data.dictation
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+
+class DictationCoordinator(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val recorder: WavAudioRecorder = WavAudioRecorder(context),
+    private val whisperClient: WhisperTranscriptionClient = WhisperTranscriptionClient(),
+    private val offlineClient: OfflineSpeechRecognizerClient = OfflineSpeechRecognizerClient(context),
+) {
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    private val _uiState = MutableStateFlow(DictationUiState())
+    val uiState: StateFlow<DictationUiState> = _uiState.asStateFlow()
+
+    private var timerJob: Job? = null
+    private var amplitudeJob: Job? = null
+    private var currentRecordedFile: File? = null
+    private var customGlossary: String? = null
+
+    fun setEngine(engine: DictationEngineType) {
+        if (_uiState.value.isRecording) {
+            cancelDictation()
+        }
+        _uiState.update { it.copy(engine = engine, errorMessage = null) }
+    }
+
+    fun setCustomGlossary(glossary: String?) {
+        customGlossary = glossary
+    }
+
+    fun startDictation(
+        noteId: String,
+        cursorPosition: Int,
+        selectionLength: Int = 0,
+    ) {
+        if (_uiState.value.isRecording || _uiState.value.isProcessing) {
+            return
+        }
+
+        requestAudioFocus()
+
+        _uiState.update {
+            it.copy(
+                status = DictationStatus.Starting,
+                elapsedSeconds = 0,
+                audioAmplitude = 0f,
+                provisionalText = "",
+                finalText = "",
+                errorMessage = null,
+                targetNoteId = noteId,
+                cursorPosition = cursorPosition,
+                selectionLength = selectionLength,
+            )
+        }
+
+        val engine = _uiState.value.engine
+
+        if (engine == DictationEngineType.OpenAiWhisper) {
+            try {
+                val file = recorder.start(scope)
+                currentRecordedFile = file
+                _uiState.update { it.copy(status = DictationStatus.Listening) }
+                startTimer()
+                startAmplitudeCollector()
+            } catch (error: Throwable) {
+                abandonAudioFocus()
+                _uiState.update {
+                    it.copy(
+                        status = DictationStatus.Error,
+                        errorMessage = error.message ?: "Failed to start microphone recording.",
+                    )
+                }
+            }
+        } else {
+            scope.launch {
+                try {
+                    val deferred = offlineClient.startListening(
+                        onPartial = { partial ->
+                            _uiState.update { it.copy(provisionalText = partial) }
+                        },
+                        onAmplitude = { amp ->
+                            _uiState.update { it.copy(audioAmplitude = amp) }
+                        },
+                    )
+                    _uiState.update { it.copy(status = DictationStatus.Listening) }
+                    startTimer()
+
+                    val result = deferred.await()
+                    handleOfflineResult(result)
+                } catch (error: Throwable) {
+                    abandonAudioFocus()
+                    _uiState.update {
+                        it.copy(
+                            status = DictationStatus.Error,
+                            errorMessage = error.message ?: "Failed to start offline recognizer.",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopDictation(
+        onResult: (text: String, targetNoteId: String, cursorPosition: Int, selectionLength: Int) -> Unit,
+    ) {
+        if (!_uiState.value.isRecording) return
+
+        val state = _uiState.value
+        val noteId = state.targetNoteId ?: return
+        val cursor = state.cursorPosition
+        val selLen = state.selectionLength
+
+        _uiState.update { it.copy(status = DictationStatus.Processing) }
+        stopTimer()
+        stopAmplitudeCollector()
+
+        if (state.engine == DictationEngineType.OpenAiWhisper) {
+            val audioFile = recorder.stop()
+            currentRecordedFile = null
+
+            if (audioFile == null || !audioFile.exists() || audioFile.length() <= WavAudioRecorder.WAV_HEADER_SIZE) {
+                abandonAudioFocus()
+                _uiState.update {
+                    it.copy(
+                        status = DictationStatus.Error,
+                        errorMessage = "No speech detected.",
+                    )
+                }
+                return
+            }
+
+            scope.launch {
+                val prompt = DictationPromptBuilder.buildPrompt(customGlossary)
+                val result = whisperClient.transcribe(audioFile, prompt)
+                abandonAudioFocus()
+
+                if (result.isSuccess && result.text.isNotBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            status = DictationStatus.Completed,
+                            finalText = result.text,
+                            errorMessage = null,
+                        )
+                    }
+                    onResult(result.text, noteId, cursor, selLen)
+
+                    // Briefly show completed state, then return to idle
+                    delay(350)
+                    _uiState.update {
+                        if (it.status == DictationStatus.Completed) {
+                            it.copy(status = DictationStatus.Idle)
+                        } else it
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            status = DictationStatus.Error,
+                            errorMessage = result.errorMessage ?: "Transcription returned empty text.",
+                        )
+                    }
+                }
+            }
+        } else {
+            scope.launch {
+                offlineClient.stopListening()
+            }
+        }
+    }
+
+    private fun handleOfflineResult(result: DictationResult) {
+        abandonAudioFocus()
+        stopTimer()
+
+        val state = _uiState.value
+        val noteId = state.targetNoteId ?: return
+
+        if (result.isSuccess && result.text.isNotBlank()) {
+            _uiState.update {
+                it.copy(
+                    status = DictationStatus.Completed,
+                    finalText = result.text,
+                    errorMessage = null,
+                )
+            }
+            // Offline results are delivered when completed
+        } else {
+            _uiState.update {
+                it.copy(
+                    status = DictationStatus.Error,
+                    errorMessage = result.errorMessage ?: "Offline transcription failed.",
+                )
+            }
+        }
+    }
+
+    fun cancelDictation() {
+        stopTimer()
+        stopAmplitudeCollector()
+
+        if (_uiState.value.engine == DictationEngineType.OpenAiWhisper) {
+            recorder.cancel()
+            currentRecordedFile?.let {
+                if (it.exists()) it.delete()
+            }
+            currentRecordedFile = null
+        } else {
+            scope.launch {
+                offlineClient.cancel()
+            }
+        }
+
+        abandonAudioFocus()
+        _uiState.update {
+            it.copy(
+                status = DictationStatus.Idle,
+                elapsedSeconds = 0,
+                audioAmplitude = 0f,
+                provisionalText = "",
+                finalText = "",
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun dismissError() {
+        _uiState.update { it.copy(status = DictationStatus.Idle, errorMessage = null) }
+    }
+
+    private fun startTimer() {
+        stopTimer()
+        timerJob = scope.launch(Dispatchers.Default) {
+            while (isActive) {
+                delay(1000)
+                _uiState.update { it.copy(elapsedSeconds = it.elapsedSeconds + 1) }
+            }
+        }
+    }
+
+    private fun stopTimer() {
+        timerJob?.cancel()
+        timerJob = null
+    }
+
+    private fun startAmplitudeCollector() {
+        stopAmplitudeCollector()
+        amplitudeJob = scope.launch(Dispatchers.Default) {
+            recorder.amplitude.collect { amp ->
+                _uiState.update { it.copy(audioAmplitude = amp) }
+            }
+        }
+    }
+
+    private fun stopAmplitudeCollector() {
+        amplitudeJob?.cancel()
+        amplitudeJob = null
+    }
+
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener { focusChange ->
+                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
+                        focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    ) {
+                        cancelDictation()
+                    }
+                }
+                .build()
+            audioFocusRequest = req
+            am.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                { focusChange ->
+                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
+                        focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    ) {
+                        cancelDictation()
+                    }
+                },
+                AudioManager.STREAM_VOICE_CALL,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE,
+            )
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            audioFocusRequest = null
+        } else {
+            @Suppress("DEPRECATION")
+            am.abandonAudioFocus(null)
+        }
+    }
+}

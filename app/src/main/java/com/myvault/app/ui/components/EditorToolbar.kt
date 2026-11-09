@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.FormatUnderlined
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Notes
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +88,7 @@ private fun ToolbarIcon(tool: EditorTool, active: Boolean, enabled: Boolean, onC
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.heightIn(min = 32.dp),
+        modifier = Modifier.heightIn(min = 32.dp).testTag("EditorTool_${tool.name}"),
         color = if (active) colors.accentSoft else Color.Transparent,
         contentColor = when {
             !enabled -> colors.textMuted.copy(alpha = 0.45f)
@@ -123,6 +125,7 @@ enum class EditorTool(
 ) {
     Undo("Undo", Icons.AutoMirrored.Rounded.Undo),
     Redo("Redo", Icons.AutoMirrored.Rounded.Redo),
+    Dictation("Dictate", Icons.Rounded.Mic),
     Paragraph("P", Icons.Rounded.Notes, true),
     Heading("H1", Icons.Rounded.Title, true),
     Heading2("H2", Icons.Rounded.Title, true),

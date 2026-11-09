@@ -138,6 +138,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferences.setNoteFontSize(fontSize) }
     }
 
+    fun setDictationEngine(engine: String) {
+        viewModelScope.launch { preferences.setDictationEngine(engine) }
+    }
+
     fun setNotePreview(notePreview: String) {
         viewModelScope.launch { preferences.setNotePreview(notePreview) }
     }

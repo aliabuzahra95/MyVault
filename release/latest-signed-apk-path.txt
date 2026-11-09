@@ -1,1 +1,1 @@
-release/MyVault-v0.2.3-CourseStickyNotesExact-signed.apk
+release/MyVault-v0.2.4-VoiceDictation-signed.apk
