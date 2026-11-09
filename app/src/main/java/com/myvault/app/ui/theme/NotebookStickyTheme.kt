@@ -1,6 +1,5 @@
 package com.myvault.app.ui.theme
 
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.myvault.app.data.local.entity.NOTEBOOK_STICKY_COLOR_BLUE
 import com.myvault.app.data.local.entity.NOTEBOOK_STICKY_COLOR_LAVENDER
@@ -15,6 +14,7 @@ data class StickyColorTokens(
     val border: Color,
     val text: Color,
     val textSecondary: Color,
+    val iconTint: Color,
     val swatchColor: Color,
     val displayName: String,
 )
@@ -25,102 +25,114 @@ object NotebookStickyTheme {
         return if (isDark) {
             when (normalized) {
                 NOTEBOOK_STICKY_COLOR_SAGE -> StickyColorTokens(
-                    background = Color(0xFF1C2A22),
-                    border = Color(0xFF2F4C3B),
-                    text = Color(0xFFD6F3E0),
-                    textSecondary = Color(0xFFA1CCA8),
-                    swatchColor = Color(0xFFB8DAC3),
+                    background = Color(0xFF1B231E),
+                    border = Color(0xFF5BA878).copy(alpha = 0.26f),
+                    text = Color(0xFFEDF1F7),
+                    textSecondary = Color(0xFF6FB78A),
+                    iconTint = Color(0xFF6FB78A),
+                    swatchColor = Color(0xFF5BA878),
                     displayName = "Sage green",
                 )
                 NOTEBOOK_STICKY_COLOR_BLUE -> StickyColorTokens(
-                    background = Color(0xFF1A2635),
-                    border = Color(0xFF2E4663),
-                    text = Color(0xFFD2E8FF),
-                    textSecondary = Color(0xFF96BFEC),
-                    swatchColor = Color(0xFFB5D4F1),
+                    background = Color(0xFF19212A),
+                    border = Color(0xFF4F88E6).copy(alpha = 0.26f),
+                    text = Color(0xFFEDF1F7),
+                    textSecondary = Color(0xFF7AA5EB),
+                    iconTint = Color(0xFF4F88E6),
+                    swatchColor = Color(0xFF4F88E6),
                     displayName = "Light blue",
                 )
                 NOTEBOOK_STICKY_COLOR_PINK -> StickyColorTokens(
-                    background = Color(0xFF301D24),
-                    border = Color(0xFF552E3B),
-                    text = Color(0xFFFFD5E0),
-                    textSecondary = Color(0xFFD699A8),
-                    swatchColor = Color(0xFFF5BDCA),
+                    background = Color(0xFF241B20),
+                    border = Color(0xFFD96B8A).copy(alpha = 0.26f),
+                    text = Color(0xFFEDF1F7),
+                    textSecondary = Color(0xFFDE7B96),
+                    iconTint = Color(0xFFDE7B96),
+                    swatchColor = Color(0xFFD96B8A),
                     displayName = "Muted pink",
                 )
                 NOTEBOOK_STICKY_COLOR_LAVENDER -> StickyColorTokens(
-                    background = Color(0xFF261D33),
-                    border = Color(0xFF473361),
-                    text = Color(0xFFEADBFF),
-                    textSecondary = Color(0xFFBEA1DF),
-                    swatchColor = Color(0xFFD4BFF2),
+                    background = Color(0xFF201B26),
+                    border = Color(0xFF9D7AE0).copy(alpha = 0.26f),
+                    text = Color(0xFFEDF1F7),
+                    textSecondary = Color(0xFFA98AE6),
+                    iconTint = Color(0xFFA98AE6),
+                    swatchColor = Color(0xFF9D7AE0),
                     displayName = "Lavender",
                 )
                 NOTEBOOK_STICKY_COLOR_PEACH -> StickyColorTokens(
-                    background = Color(0xFF302019),
-                    border = Color(0xFF553629),
-                    text = Color(0xFFFFDFD0),
-                    textSecondary = Color(0xFFD7A792),
-                    swatchColor = Color(0xFFF9C8AF),
+                    background = Color(0xFF251E1A),
+                    border = Color(0xFFDE8255).copy(alpha = 0.26f),
+                    text = Color(0xFFEDF1F7),
+                    textSecondary = Color(0xFFE59066),
+                    iconTint = Color(0xFFE59066),
+                    swatchColor = Color(0xFFDE8255),
                     displayName = "Soft peach",
                 )
                 else -> StickyColorTokens(
-                    background = Color(0xFF2C281B),
-                    border = Color(0xFF4E462F),
-                    text = Color(0xFFFFF3CE),
-                    textSecondary = Color(0xFFD8C795),
-                    swatchColor = Color(0xFFFBE8A6),
+                    background = Color(0xFF23201A),
+                    border = Color(0xFFD4A24C).copy(alpha = 0.26f),
+                    text = Color(0xFFEDF1F7),
+                    textSecondary = Color(0xFFC79848),
+                    iconTint = Color(0xFFD4A24C),
+                    swatchColor = Color(0xFFD4A24C),
                     displayName = "Soft yellow",
                 )
             }
         } else {
             when (normalized) {
                 NOTEBOOK_STICKY_COLOR_SAGE -> StickyColorTokens(
-                    background = Color(0xFFF0F6F2),
-                    border = Color(0xFFCEE0D4),
-                    text = Color(0xFF1B2E22),
-                    textSecondary = Color(0xFF4C6654),
-                    swatchColor = Color(0xFFB8DAC3),
+                    background = Color(0xFFF2F7F4),
+                    border = Color(0xFF3F8C5C).copy(alpha = 0.22f),
+                    text = Color(0xFF172238),
+                    textSecondary = Color(0xFF2D6944),
+                    iconTint = Color(0xFF3F8C5C),
+                    swatchColor = Color(0xFF4FA06F),
                     displayName = "Sage green",
                 )
                 NOTEBOOK_STICKY_COLOR_BLUE -> StickyColorTokens(
-                    background = Color(0xFFEFF5FB),
-                    border = Color(0xFFC7DCF0),
-                    text = Color(0xFF14293D),
-                    textSecondary = Color(0xFF46617C),
-                    swatchColor = Color(0xFFB5D4F1),
+                    background = Color(0xFFF2F6FC),
+                    border = Color(0xFF4F88E6).copy(alpha = 0.22f),
+                    text = Color(0xFF172238),
+                    textSecondary = Color(0xFF2B58A0),
+                    iconTint = Color(0xFF3D72C9),
+                    swatchColor = Color(0xFF4F88E6),
                     displayName = "Light blue",
                 )
                 NOTEBOOK_STICKY_COLOR_PINK -> StickyColorTokens(
-                    background = Color(0xFFFDF0F3),
-                    border = Color(0xFFF4D1D9),
-                    text = Color(0xFF381B22),
-                    textSecondary = Color(0xFF7A4A54),
-                    swatchColor = Color(0xFFF5BDCA),
+                    background = Color(0xFFFAF2F5),
+                    border = Color(0xFFC04E6F).copy(alpha = 0.22f),
+                    text = Color(0xFF172238),
+                    textSecondary = Color(0xFF8F2E49),
+                    iconTint = Color(0xFFB54162),
+                    swatchColor = Color(0xFFC04E6F),
                     displayName = "Muted pink",
                 )
                 NOTEBOOK_STICKY_COLOR_LAVENDER -> StickyColorTokens(
-                    background = Color(0xFFF5F0FB),
-                    border = Color(0xFFDFD1F4),
-                    text = Color(0xFF2D1B3D),
-                    textSecondary = Color(0xFF66497F),
-                    swatchColor = Color(0xFFD4BFF2),
+                    background = Color(0xFFF7F3FB),
+                    border = Color(0xFF7E54C9).copy(alpha = 0.22f),
+                    text = Color(0xFF172238),
+                    textSecondary = Color(0xFF563196),
+                    iconTint = Color(0xFF7348BE),
+                    swatchColor = Color(0xFF8860D4),
                     displayName = "Lavender",
                 )
                 NOTEBOOK_STICKY_COLOR_PEACH -> StickyColorTokens(
-                    background = Color(0xFFFFF2EB),
-                    border = Color(0xFFF7D5C3),
-                    text = Color(0xFF382014),
-                    textSecondary = Color(0xFF7B523E),
-                    swatchColor = Color(0xFFF9C8AF),
+                    background = Color(0xFFFAF3F0),
+                    border = Color(0xFFC56130).copy(alpha = 0.22f),
+                    text = Color(0xFF172238),
+                    textSecondary = Color(0xFF8E3C14),
+                    iconTint = Color(0xFFB85423),
+                    swatchColor = Color(0xFFC56130),
                     displayName = "Soft peach",
                 )
                 else -> StickyColorTokens(
-                    background = Color(0xFFFEF9E7),
-                    border = Color(0xFFF3E7BE),
-                    text = Color(0xFF2C2408),
-                    textSecondary = Color(0xFF6B5C2B),
-                    swatchColor = Color(0xFFFBE8A6),
+                    background = Color(0xFFFBF8F1),
+                    border = Color(0xFFB47A1F).copy(alpha = 0.22f),
+                    text = Color(0xFF172238),
+                    textSecondary = Color(0xFF8A5E17),
+                    iconTint = Color(0xFFB47A1F),
+                    swatchColor = Color(0xFFD4A24C),
                     displayName = "Soft yellow",
                 )
             }

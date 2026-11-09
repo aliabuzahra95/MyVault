@@ -62,6 +62,7 @@ import com.myvault.app.data.local.entity.NOTEBOOK_STICKY_COLOR_YELLOW
 import com.myvault.app.data.local.entity.NotebookStickyColorPresets
 import com.myvault.app.data.local.entity.NotebookStickyNoteEntity
 import com.myvault.app.ui.theme.NotebookStickyTheme
+import com.myvault.app.ui.theme.VaultShapes
 import com.myvault.app.ui.theme.VaultThemeTokens
 
 @Composable
@@ -288,41 +289,41 @@ fun NotebookStickyCard(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = VaultShapes.sm,
         color = tokens.background,
         border = BorderStroke(1.dp, tokens.border),
-        shadowElevation = 1.dp,
-        modifier = modifier.defaultMinSize(minHeight = 74.dp),
+        modifier = modifier.defaultMinSize(minHeight = 70.dp),
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            // Full text rendered with no limits, no truncation, no ellipsis
+            Icon(
+                imageVector = Icons.Rounded.StickyNote2,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = tokens.iconTint,
+            )
             Text(
                 text = note.text,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 13.5.sp,
-                    lineHeight = 19.5.sp,
-                    letterSpacing = 0.1.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.5.sp,
                 ),
                 color = tokens.text,
                 maxLines = Int.MAX_VALUE,
                 overflow = TextOverflow.Clip,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = if (showPinIndicator && note.isProminent) 20.dp else 0.dp),
+                modifier = Modifier.weight(1f),
             )
-
             if (showPinIndicator && note.isProminent) {
                 Icon(
                     imageVector = Icons.Rounded.PushPin,
                     contentDescription = "Pinned note",
                     tint = tokens.textSecondary,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .align(Alignment.TopEnd),
+                    modifier = Modifier.size(15.dp),
                 )
             }
         }
@@ -437,7 +438,11 @@ fun NotebookStickyFormModal(
                         Icon(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = tokens.displayName,
-                            tint = if (isDark) Color(0xFF1B1B1B) else Color(0xFF202020),
+                            tint = if (preset.equals(NOTEBOOK_STICKY_COLOR_YELLOW, ignoreCase = true)) {
+                                if (isDark) Color(0xFF1B1B1B) else Color(0xFF202020)
+                            } else {
+                                Color.White
+                            },
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -582,7 +587,7 @@ fun NotebookStickyNotesViewAllModal(
                     val tokens = NotebookStickyTheme.getTokens(note.colorPreset, isDark)
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = VaultShapes.sm,
                         color = tokens.background,
                         border = BorderStroke(1.dp, tokens.border),
                         modifier = Modifier.fillMaxWidth(),
@@ -590,7 +595,7 @@ fun NotebookStickyNotesViewAllModal(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
                         ) {
                             // Top row: Prominence indicator and toggle
                             Row(
@@ -598,12 +603,23 @@ fun NotebookStickyNotesViewAllModal(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = tokens.displayName,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.textSecondary,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.StickyNote2,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = tokens.iconTint,
+                                    )
+                                    Text(
+                                        text = tokens.displayName,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.textSecondary,
+                                    )
+                                }
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -634,8 +650,8 @@ fun NotebookStickyNotesViewAllModal(
                             Text(
                                 text = note.text,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 19.5.sp,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.5.sp,
                                 ),
                                 color = tokens.text,
                                 maxLines = Int.MAX_VALUE,
