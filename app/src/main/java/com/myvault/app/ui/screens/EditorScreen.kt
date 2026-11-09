@@ -227,7 +227,7 @@ fun EditorScreen(
     var bodyValue by remember { mutableStateOf(TextFieldValue("")) }
     var styleMarks by remember { mutableStateOf<List<VaultStyleMark>>(emptyList()) }
     var noteLinks by remember { mutableStateOf<List<VaultNoteLink>>(emptyList()) }
-    var pendingInlineStyles by remember { mutableStateOf<Set<VaultInlineStyle>>(emptySet()) }
+    var pendingInlineStyles by remember { mutableStateOf<Set<VaultInlineStyle>?>(null) }
     var loadedNoteId by remember { mutableStateOf<String?>(null) }
     var editorReady by remember { mutableStateOf(false) }
     var lastSavedText by remember { mutableStateOf<String?>(null) }
@@ -533,7 +533,7 @@ fun EditorScreen(
             bodyValue = sanitizeVaultTextFieldValue(TextFieldValue(uiState.richText.text, TextRange(uiState.richText.text.length)))
             styleMarks = sanitizeVaultStyleMarks(uiState.richText.styleMarks, uiState.richText.text.length)
             noteLinks = sanitizeVaultNoteLinks(uiState.richText.noteLinks, uiState.richText.text.length)
-            pendingInlineStyles = emptySet()
+            pendingInlineStyles = null
             loadedNoteId = noteId
             lastSavedText = uiState.richText.text
             lastSavedMarks = styleMarks
@@ -600,6 +600,9 @@ fun EditorScreen(
         val previousValue = sanitizeVaultTextFieldValue(bodyValue)
         val safeUpdatedValue = sanitizeVaultTextFieldValue(updatedValue)
         if (safeUpdatedValue.text == previousValue.text) {
+            if (safeUpdatedValue.selection != previousValue.selection) {
+                pendingInlineStyles = null
+            }
             bodyValue = safeUpdatedValue
             return
         }
@@ -617,7 +620,7 @@ fun EditorScreen(
                     bodyValue = inserted.value
                     styleMarks = inserted.styleMarks
                     noteLinks = inserted.noteLinks
-                    pendingInlineStyles = emptySet()
+                    pendingInlineStyles = null
                     colorToolbarOpen = false
                     paragraphStyleOpen = false
                     return
@@ -634,6 +637,7 @@ fun EditorScreen(
         ), continuedValue.text.length)
         noteLinks = sanitizeVaultNoteLinks(handleVaultNoteLinkChange(previousValue, continuedValue, noteLinks), continuedValue.text.length)
         bodyValue = sanitizeVaultTextFieldValue(continuedValue)
+        pendingInlineStyles = null
     }
 
     fun applyBodyTransform(transformedValue: TextFieldValue) {
@@ -646,7 +650,7 @@ fun EditorScreen(
         ), transform.value.text.length)
         noteLinks = sanitizeVaultNoteLinks(handleVaultNoteLinkChange(transform.oldValueForMarks, transform.value, noteLinks), transform.value.text.length)
         bodyValue = sanitizeVaultTextFieldValue(transform.value)
-        pendingInlineStyles = emptySet()
+        pendingInlineStyles = null
     }
 
     fun applyRichTextTransform(transform: VaultTextTransform) {
@@ -658,7 +662,7 @@ fun EditorScreen(
         ), transform.value.text.length)
         noteLinks = sanitizeVaultNoteLinks(handleVaultNoteLinkChange(transform.oldValueForMarks, transform.value, noteLinks), transform.value.text.length)
         bodyValue = sanitizeVaultTextFieldValue(transform.value)
-        pendingInlineStyles = emptySet()
+        pendingInlineStyles = null
     }
 
     fun pasteFormattedFromClipboard() {
@@ -677,7 +681,7 @@ fun EditorScreen(
         bodyValue = inserted.value
         styleMarks = inserted.styleMarks
         noteLinks = inserted.noteLinks
-        pendingInlineStyles = emptySet()
+        pendingInlineStyles = null
         colorToolbarOpen = false
         paragraphStyleOpen = false
         Toast.makeText(
@@ -706,7 +710,7 @@ fun EditorScreen(
                 updatedText.length,
             )
             noteLinks = sanitizeVaultNoteLinks(noteLinks, updatedText.length)
-            pendingInlineStyles = emptySet()
+            pendingInlineStyles = null
         } else {
             val separator = if (bodyValue.text.isBlank()) "" else "\n\n"
             val updatedText = bodyValue.text + separator + result.trim()
@@ -735,7 +739,7 @@ fun EditorScreen(
         traceStructureOnlyEditorStage(context, "06-editor-applied-text", bodyValue.text, action)
         styleMarks = sanitizeVaultStyleMarks(imported.styleMarks, imported.text.length)
         noteLinks = preservedLinks
-        pendingInlineStyles = emptySet()
+        pendingInlineStyles = null
         bodyFocusRequester.requestFocus()
     }
 
@@ -756,7 +760,7 @@ fun EditorScreen(
             newValue.text.length,
         )
         bodyValue = sanitizeVaultTextFieldValue(newValue)
-        pendingInlineStyles = emptySet()
+        pendingInlineStyles = null
     }
 
     fun applyTool(tool: EditorTool) {
@@ -877,7 +881,7 @@ fun EditorScreen(
             ) {
                 if (colorToolbarOpen) {
                     InlineTextColorToolbar(
-                        activeStyles = pendingInlineStyles + activeStylesForToolbar(safeBodyValue, styleMarks),
+                        activeStyles = pendingInlineStyles ?: activeStylesForToolbar(safeBodyValue, styleMarks),
                         onColorSelected = { selectedStyle ->
                             val safeValue = sanitizeVaultTextFieldValue(bodyValue)
                             val update = if (selectedStyle == null) {
@@ -1890,9 +1894,7 @@ private fun activeStylesForToolbar(
 ): Set<VaultInlineStyle> {
     val safeValue = sanitizeVaultTextFieldValue(value)
     val cursor = safeValue.selection.start.coerceIn(0, safeValue.text.length)
-    return sanitizeVaultStyleMarks(marks, safeValue.text.length)
-        .filter { cursor >= it.start && cursor < it.end }
-        .mapTo(linkedSetOf()) { it.style }
+    return activeStylesAtOffset(cursor, sanitizeVaultStyleMarks(marks, safeValue.text.length))
 }
 
 private fun TextFieldValue.withoutComposition(): TextFieldValue = copy(composition = null)

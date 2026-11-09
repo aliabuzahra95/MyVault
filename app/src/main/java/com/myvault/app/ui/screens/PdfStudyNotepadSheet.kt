@@ -142,7 +142,7 @@ private fun PdfStudyNotepadContent(
     }
     var marks by remember(note?.id) { mutableStateOf(state.document.styleMarks) }
     var links by remember(note?.id) { mutableStateOf(state.document.noteLinks) }
-    var pendingStyles by remember(note?.id) { mutableStateOf(emptySet<VaultInlineStyle>()) }
+    var pendingStyles by remember(note?.id) { mutableStateOf<Set<VaultInlineStyle>?>(null) }
     var noteMenuOpen by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
 
@@ -151,7 +151,7 @@ private fun PdfStudyNotepadContent(
             value = TextFieldValue(state.document.text, TextRange(state.document.text.length))
             marks = state.document.styleMarks
             links = state.document.noteLinks
-            pendingStyles = emptySet()
+            pendingStyles = null
         }
     }
 

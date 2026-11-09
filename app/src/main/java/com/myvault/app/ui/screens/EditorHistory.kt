@@ -7,7 +7,7 @@ internal data class EditorHistorySnapshot(
     val body: TextFieldValue,
     val styleMarks: List<VaultStyleMark>,
     val noteLinks: List<VaultNoteLink>,
-    val pendingInlineStyles: Set<VaultInlineStyle>,
+    val pendingInlineStyles: Set<VaultInlineStyle>? = null,
 )
 
 internal fun EditorHistorySnapshot.hasSameEditorContentAs(other: EditorHistorySnapshot): Boolean =

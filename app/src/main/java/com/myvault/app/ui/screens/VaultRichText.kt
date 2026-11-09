@@ -306,14 +306,14 @@ private const val POP_DIRECTIONAL_ISOLATE = "\u2069"
 
 internal data class VaultToolbarStyleUpdate(
     val marks: List<VaultStyleMark>,
-    val pendingStyles: Set<VaultInlineStyle>,
+    val pendingStyles: Set<VaultInlineStyle>?,
 )
 
 internal fun handleVaultRichTextChange(
     oldValue: TextFieldValue,
     newValue: TextFieldValue,
     marks: List<VaultStyleMark>,
-    pendingStyles: Set<VaultInlineStyle>,
+    pendingStyles: Set<VaultInlineStyle>? = null,
 ): List<VaultStyleMark> {
     val safeOldValue = sanitizeVaultTextFieldValue(oldValue)
     val safeNewValue = sanitizeVaultTextFieldValue(newValue)
@@ -383,7 +383,7 @@ internal fun handleVaultNoteLinkChange(
 internal fun applyVaultStyleFromToolbar(
     value: TextFieldValue,
     marks: List<VaultStyleMark>,
-    pendingStyles: Set<VaultInlineStyle>,
+    pendingStyles: Set<VaultInlineStyle>?,
     style: VaultInlineStyle,
 ): VaultToolbarStyleUpdate {
     val safeValue = sanitizeVaultTextFieldValue(value)
@@ -392,58 +392,31 @@ internal fun applyVaultStyleFromToolbar(
     if (!range.collapsed) {
         return VaultToolbarStyleUpdate(
             marks = sanitizeVaultStyleMarks(applyStyleToSelection(safeValue, safeMarks, style), safeValue.text.length),
-            pendingStyles = pendingStyles,
+            pendingStyles = null,
         )
     }
 
     val cursor = range.start
-    val relatedStyles = relatedStylesFor(style)
-    if (pendingStyles.any { it in relatedStyles }) {
-        return VaultToolbarStyleUpdate(
-            marks = safeMarks,
-            pendingStyles = togglePendingStyle(pendingStyles, style),
-        )
-    }
+    val currentStyles = pendingStyles ?: activeStylesAtOffset(cursor, safeMarks)
+    val updatedPending = togglePendingStyle(currentStyles, style)
 
-    val activeRelatedStyle = relatedStyles.firstOrNull { related ->
-        styleMarkAtOffset(cursor, safeMarks, related) != null
-    }
-
-    if (activeRelatedStyle != null) {
-        val activeRange = styleMarkAtOffset(cursor, safeMarks, activeRelatedStyle)
-            ?.let { TextRange(it.start, it.end) }
-            ?: return VaultToolbarStyleUpdate(marks = safeMarks, pendingStyles = pendingStyles)
-        var updatedMarks = safeMarks
-        relatedStyles.forEach { related ->
-            updatedMarks = removeStyleFromRange(updatedMarks, activeRange, related)
-        }
-        if (activeRelatedStyle != style) {
-            updatedMarks = sanitizeVaultStyleMarks(updatedMarks + VaultStyleMark(activeRange.start, activeRange.end, style), safeValue.text.length)
-        } else {
-            updatedMarks = sanitizeVaultStyleMarks(updatedMarks, safeValue.text.length)
-        }
-        return VaultToolbarStyleUpdate(
-            marks = updatedMarks,
-            pendingStyles = pendingStyles.filterNotTo(linkedSetOf()) { it in relatedStyles },
-        )
-    }
-
+    // Under collapsed selection: NEVER mutate existing text marks!
     return VaultToolbarStyleUpdate(
         marks = safeMarks,
-        pendingStyles = togglePendingStyle(pendingStyles, style),
+        pendingStyles = updatedPending,
     )
 }
 
 internal fun activeVaultToolsForSelection(
     value: TextFieldValue,
     marks: List<VaultStyleMark>,
-    pendingStyles: Set<VaultInlineStyle>,
+    pendingStyles: Set<VaultInlineStyle>?,
 ): Set<EditorTool> {
     val safeValue = sanitizeVaultTextFieldValue(value)
     val safeMarks = sanitizeVaultStyleMarks(marks, safeValue.text.length)
     val range = normalizedSelection(safeValue.selection, safeValue.text.length)
     val styles = if (range.collapsed) {
-        pendingStyles + activeStylesAtOffset(range.start, safeMarks)
+        pendingStyles ?: activeStylesAtOffset(range.start, safeMarks)
     } else {
         VaultInlineStyle.entries.filterTo(linkedSetOf()) { style ->
             selectionFullyStyled(range, safeMarks, style)
@@ -465,12 +438,12 @@ internal fun activeVaultToolsForSelection(
 internal fun activeVaultParagraphToolForSelection(
     value: TextFieldValue,
     marks: List<VaultStyleMark>,
-    pendingStyles: Set<VaultInlineStyle>,
+    pendingStyles: Set<VaultInlineStyle>?,
 ): EditorTool? {
     val safeValue = sanitizeVaultTextFieldValue(value)
     val safeMarks = sanitizeVaultStyleMarks(marks, safeValue.text.length)
     val range = normalizedSelection(safeValue.selection, safeValue.text.length)
-    if (range.collapsed) {
+    if (range.collapsed && pendingStyles != null) {
         pendingStyles.firstOrNull { it in headingStyles() }
             ?.toParagraphEditorTool()
             ?.let { return it }
@@ -494,7 +467,7 @@ internal fun activeVaultParagraphToolForSelection(
 internal fun applyVaultParagraphStyleFromToolbar(
     value: TextFieldValue,
     marks: List<VaultStyleMark>,
-    pendingStyles: Set<VaultInlineStyle>,
+    pendingStyles: Set<VaultInlineStyle>?,
     tool: EditorTool,
 ): VaultToolbarStyleUpdate {
     require(tool in paragraphEditorTools()) { "Unsupported paragraph tool: $tool" }
@@ -509,7 +482,8 @@ internal fun applyVaultParagraphStyleFromToolbar(
     if (!target.collapsed && selectedHeading != null) {
         updatedMarks += VaultStyleMark(target.start, target.end, selectedHeading)
     }
-    val updatedPending = pendingStyles.filterNotTo(linkedSetOf()) { it in headingStyles() }.apply {
+    val currentPending = pendingStyles ?: activeStylesAtOffset(target.start, safeMarks)
+    val updatedPending = currentPending.filterNotTo(linkedSetOf()) { it in headingStyles() }.apply {
         if (target.collapsed && selectedHeading != null) add(selectedHeading)
     }
     return VaultToolbarStyleUpdate(
@@ -521,7 +495,7 @@ internal fun applyVaultParagraphStyleFromToolbar(
 internal fun clearVaultHeadingFromToolbar(
     value: TextFieldValue,
     marks: List<VaultStyleMark>,
-    pendingStyles: Set<VaultInlineStyle>,
+    pendingStyles: Set<VaultInlineStyle>?,
 ): VaultToolbarStyleUpdate {
     val safeValue = sanitizeVaultTextFieldValue(value)
     val safeMarks = sanitizeVaultStyleMarks(marks, safeValue.text.length)
@@ -542,9 +516,10 @@ internal fun clearVaultHeadingFromToolbar(
             }
         }
     }
+    val currentPending = pendingStyles ?: activeStylesAtOffset(range.start, safeMarks)
     return VaultToolbarStyleUpdate(
         marks = sanitizeVaultStyleMarks(updated, safeValue.text.length),
-        pendingStyles = pendingStyles.filterNotTo(linkedSetOf()) { it in headings },
+        pendingStyles = currentPending.filterNotTo(linkedSetOf()) { it in headings },
     )
 }
 
@@ -689,7 +664,7 @@ internal fun applyNumberedListTransform(value: TextFieldValue): VaultTextTransfo
 internal fun clearVaultColorFromToolbar(
     value: TextFieldValue,
     marks: List<VaultStyleMark>,
-    pendingStyles: Set<VaultInlineStyle>,
+    pendingStyles: Set<VaultInlineStyle>?,
 ): VaultToolbarStyleUpdate {
     val safeValue = sanitizeVaultTextFieldValue(value)
     val safeMarks = sanitizeVaultStyleMarks(marks, safeValue.text.length)
@@ -699,31 +674,19 @@ internal fun clearVaultColorFromToolbar(
         colorStyles().forEach { color ->
             updated = removeStyleFromRange(updated, range, color)
         }
-        return VaultToolbarStyleUpdate(marks = sanitizeVaultStyleMarks(updated, safeValue.text.length), pendingStyles = pendingStyles)
-    }
-
-    val activeColor = colorStyles().firstNotNullOfOrNull { color ->
-        styleMarkAtOffset(range.start, safeMarks, color)
-    }
-    if (pendingStyles.any { it.isColor() }) {
         return VaultToolbarStyleUpdate(
-            marks = safeMarks,
-            pendingStyles = pendingStyles.filterNotTo(linkedSetOf()) { it.isColor() },
+            marks = sanitizeVaultStyleMarks(updated, safeValue.text.length),
+            pendingStyles = null,
         )
     }
 
-    val updatedMarks = if (activeColor != null) {
-        var updated = safeMarks
-        colorStyles().forEach { color ->
-            updated = removeStyleFromRange(updated, TextRange(activeColor.start, activeColor.end), color)
-        }
-        sanitizeVaultStyleMarks(updated, safeValue.text.length)
-    } else {
-        safeMarks
-    }
+    val currentStyles = pendingStyles ?: activeStylesAtOffset(range.start, safeMarks)
+    val updatedPending = currentStyles.filterNotTo(linkedSetOf()) { it.isColor() }
+
+    // Under collapsed selection: NEVER mutate existing text marks!
     return VaultToolbarStyleUpdate(
-        marks = updatedMarks,
-        pendingStyles = pendingStyles.filterNotTo(linkedSetOf()) { it.isColor() },
+        marks = safeMarks,
+        pendingStyles = updatedPending,
     )
 }
 
@@ -1044,11 +1007,11 @@ private fun VaultInlineStyle.toParagraphEditorTool(): EditorTool =
 private fun stylesForInsertedText(
     oldValue: TextFieldValue,
     marks: List<VaultStyleMark>,
-    pendingStyles: Set<VaultInlineStyle>,
+    pendingStyles: Set<VaultInlineStyle>?,
 ): Set<VaultInlineStyle> =
-    pendingStyles.ifEmpty { activeStylesAtOffset(oldValue.selection.start.coerceIn(0, oldValue.text.length), marks) }
+    pendingStyles ?: activeStylesAtOffset(oldValue.selection.start.coerceIn(0, oldValue.text.length), marks)
 
-private fun activeStylesAtOffset(offset: Int, marks: List<VaultStyleMark>): Set<VaultInlineStyle> =
+internal fun activeStylesAtOffset(offset: Int, marks: List<VaultStyleMark>): Set<VaultInlineStyle> =
     marks.filterTo(linkedSetOf()) { mark -> offset >= mark.start && (offset < mark.end || (offset == mark.end && offset > mark.start)) }.mapTo(linkedSetOf()) { it.style }
 
 private fun styleMarkAtOffset(offset: Int, marks: List<VaultStyleMark>, style: VaultInlineStyle): VaultStyleMark? =

@@ -24,7 +24,7 @@ class VaultRichTextDeletionTest {
             VaultNoteLink(oldText.length + 10, oldText.length + 40, "invalid"),
         )
 
-        val updatedMarks = handleVaultRichTextChange(oldValue, newValue, marks, emptySet())
+        val updatedMarks = handleVaultRichTextChange(oldValue, newValue, marks)
         val updatedLinks = handleVaultNoteLinkChange(oldValue, newValue, links)
 
         assertValidMarks(updatedMarks, newText.length)
@@ -132,7 +132,7 @@ class VaultRichTextDeletionTest {
             VaultNoteLink(deleteEnd + 5, oldText.length - 5, "kept-link"),
         )
 
-        val updatedMarks = handleVaultRichTextChange(oldValue, newValue, marks, emptySet())
+        val updatedMarks = handleVaultRichTextChange(oldValue, newValue, marks)
         val updatedLinks = handleVaultNoteLinkChange(oldValue, newValue, links)
 
         assertValidMarks(updatedMarks, newText.length)
@@ -156,7 +156,7 @@ class VaultRichTextDeletionTest {
         val newValue = TextFieldValue("Bold text", selection = TextRange(9))
         val marks = listOf(VaultStyleMark(0, 4, VaultInlineStyle.Bold))
 
-        val updatedMarks = handleVaultRichTextChange(oldValue, newValue, marks, emptySet())
+        val updatedMarks = handleVaultRichTextChange(oldValue, newValue, marks)
 
         assertTrue(updatedMarks.any { it.style == VaultInlineStyle.Bold && it.start == 0 && it.end == 9 })
     }
@@ -174,7 +174,7 @@ class VaultRichTextDeletionTest {
         )
 
         assertEquals(marks, update.marks)
-        assertTrue(VaultInlineStyle.Bold !in update.pendingStyles)
+        assertTrue(update.pendingStyles?.contains(VaultInlineStyle.Bold) != true)
     }
 
     private fun assertValidMarks(marks: List<VaultStyleMark>, textLength: Int) {
