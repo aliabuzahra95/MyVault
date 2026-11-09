@@ -1729,6 +1729,8 @@ fun VaultNavHost(
                 narrationState = narrationState,
                 initialDictationEngine = preferences.dictationEngine,
                 onDictationEngineChange = shellViewModel::setDictationEngine,
+                initialDictationMode = preferences.dictationMode,
+                onDictationModeChange = shellViewModel::setDictationMode,
                 onBackClick = { navController.popBackStack() },
                 onMenuClick = onOpenNavigation,
                 onTitleChange = viewModel::updateTitle,

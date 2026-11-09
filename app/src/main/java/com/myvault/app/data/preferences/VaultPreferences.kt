@@ -59,6 +59,7 @@ data class VaultUserPreferences(
     val showFullFileTitles: Boolean = false,
     val defaultNoteView: String = "reading",
     val dictationEngine: String = "whisper",
+    val dictationMode: String = "standard",
     val narrationProvider: String = NarrationProvider.GeminiFlashLite.storedValue,
     val geminiNarrationVoice: String = GeminiNarrationConfig.DEFAULT_VOICE,
     val autoTagSuggestions: Boolean = true,
@@ -156,6 +157,7 @@ class VaultPreferences @Inject constructor(
                 showFullFileTitles = preferences[Keys.ShowFullFileTitles] ?: false,
                 defaultNoteView = preferences[Keys.DefaultNoteView] ?: "reading",
                 dictationEngine = preferences[Keys.DictationEngine] ?: "whisper",
+                dictationMode = preferences[Keys.DictationMode] ?: "standard",
                 narrationProvider = preferences[Keys.NarrationProvider] ?: NarrationProvider.GeminiFlashLite.storedValue,
                 geminiNarrationVoice = preferences[Keys.GeminiSpeechVoice] ?: GeminiNarrationConfig.DEFAULT_VOICE,
                 autoTagSuggestions = preferences[Keys.AutoTagSuggestions] ?: true,
@@ -361,6 +363,12 @@ class VaultPreferences @Inject constructor(
     suspend fun setDictationEngine(engine: String) {
         editBackedUpSettings { preferences ->
             preferences[Keys.DictationEngine] = engine
+        }
+    }
+
+    suspend fun setDictationMode(mode: String) {
+        editBackedUpSettings { preferences ->
+            preferences[Keys.DictationMode] = mode
         }
     }
 
@@ -743,6 +751,7 @@ class VaultPreferences @Inject constructor(
         val ShowFullFileTitles: Preferences.Key<Boolean> = booleanPreferencesKey("show_full_file_titles")
         val DefaultNoteView: Preferences.Key<String> = stringPreferencesKey("default_note_view")
         val DictationEngine: Preferences.Key<String> = stringPreferencesKey("dictation_engine")
+        val DictationMode: Preferences.Key<String> = stringPreferencesKey("dictation_mode")
         val NarrationProvider: Preferences.Key<String> = stringPreferencesKey("narration_provider")
         val OpenAiNarrationVoice: Preferences.Key<String> = stringPreferencesKey("openai_narration_voice")
         val GeminiSpeechApiKey: Preferences.Key<String> = stringPreferencesKey("gemini_speech_api_key")

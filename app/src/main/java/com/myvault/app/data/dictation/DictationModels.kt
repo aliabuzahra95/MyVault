@@ -13,6 +13,25 @@ enum class DictationStatus {
     Error,
 }
 
+enum class DictationMode(
+    val storedValue: String,
+    val displayName: String,
+) {
+    Standard(
+        storedValue = "standard",
+        displayName = "Standard",
+    ),
+    Live(
+        storedValue = "live",
+        displayName = "Live",
+    );
+
+    companion object {
+        fun fromStoredValue(value: String): DictationMode =
+            entries.firstOrNull { it.storedValue.equals(value, ignoreCase = true) } ?: Standard
+    }
+}
+
 enum class DictationEngineType(
     val storedValue: String,
     val displayName: String,
@@ -37,11 +56,14 @@ enum class DictationEngineType(
 
 data class DictationUiState(
     val status: DictationStatus = DictationStatus.Idle,
+    val mode: DictationMode = DictationMode.Standard,
     val engine: DictationEngineType = DictationEngineType.OpenAiWhisper,
     val elapsedSeconds: Int = 0,
     val audioAmplitude: Float = 0f,
     val provisionalText: String = "",
     val finalText: String = "",
+    val liveFinalizedText: String = "",
+    val liveProvisionalText: String = "",
     val errorMessage: String? = null,
     val targetNoteId: String? = null,
     val cursorPosition: Int = 0,
@@ -60,6 +82,9 @@ data class DictationUiState(
     val isStructuring: Boolean
         get() = status == DictationStatus.Structuring
 
+    val isLiveMode: Boolean
+        get() = mode == DictationMode.Live
+
     val isActive: Boolean
         get() = status != DictationStatus.Idle && status != DictationStatus.Completed
 }
@@ -69,6 +94,7 @@ data class DictationResult(
     val rawTranscript: String = "",
     val structuredDocument: VaultRichTextDocument? = null,
     val wasStructured: Boolean = false,
+    val mode: DictationMode = DictationMode.Standard,
     val engineName: String = "",
     val latencyMs: Long = 0L,
     val errorMessage: String? = null,

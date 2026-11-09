@@ -24,6 +24,7 @@ class DictationCoordinator(
     private val recorder: WavAudioRecorder = WavAudioRecorder(context),
     private val whisperClient: WhisperTranscriptionClient = WhisperTranscriptionClient(),
     private val offlineClient: OfflineSpeechRecognizerClient = OfflineSpeechRecognizerClient(context),
+    private val liveClient: LiveTranscriptionClient = LiveTranscriptionClient(context),
     private val structuringClient: DictationStructuringClient = DictationStructuringClient(),
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -42,6 +43,11 @@ class DictationCoordinator(
             cancelDictation()
         }
         _uiState.update { it.copy(engine = engine, errorMessage = null) }
+    }
+
+    fun setMode(mode: DictationMode) {
+        if (_uiState.value.isRecording) return
+        _uiState.update { it.copy(mode = mode, errorMessage = null) }
     }
 
     fun setCustomGlossary(glossary: String?) {
@@ -66,6 +72,8 @@ class DictationCoordinator(
                 audioAmplitude = 0f,
                 provisionalText = "",
                 finalText = "",
+                liveFinalizedText = "",
+                liveProvisionalText = "",
                 errorMessage = null,
                 targetNoteId = noteId,
                 cursorPosition = cursorPosition,
@@ -74,9 +82,40 @@ class DictationCoordinator(
             )
         }
 
+        val mode = _uiState.value.mode
         val engine = _uiState.value.engine
 
-        if (engine == DictationEngineType.OpenAiWhisper) {
+        if (mode == DictationMode.Live) {
+            try {
+                val file = recorder.start(scope)
+                currentRecordedFile = file
+                _uiState.update { it.copy(status = DictationStatus.Listening) }
+                startTimer()
+
+                liveClient.startListening(
+                    onProgress = { finalized, provisional ->
+                        _uiState.update {
+                            it.copy(
+                                liveFinalizedText = finalized,
+                                liveProvisionalText = provisional,
+                                provisionalText = if (finalized.isBlank()) provisional else "$finalized $provisional".trim(),
+                            )
+                        }
+                    },
+                    onAmplitude = { amp ->
+                        _uiState.update { it.copy(audioAmplitude = amp) }
+                    },
+                )
+            } catch (error: Throwable) {
+                abandonAudioFocus()
+                _uiState.update {
+                    it.copy(
+                        status = DictationStatus.Error,
+                        errorMessage = error.message ?: "Failed to start live transcription.",
+                    )
+                }
+            }
+        } else if (engine == DictationEngineType.OpenAiWhisper) {
             try {
                 val file = recorder.start(scope)
                 currentRecordedFile = file
@@ -138,12 +177,84 @@ class DictationCoordinator(
         val noteId = state.targetNoteId ?: return
         val cursor = state.cursorPosition
         val selLen = state.selectionLength
+        val isLive = state.mode == DictationMode.Live
 
         _uiState.update { it.copy(status = DictationStatus.Transcribing) }
         stopTimer()
         stopAmplitudeCollector()
 
-        if (state.engine == DictationEngineType.OpenAiWhisper) {
+        if (isLive) {
+            val liveTranscript = liveClient.stop()
+            val audioFile = recorder.stop()
+            currentRecordedFile = null
+
+            scope.launch {
+                // If live recognizer got text, use it; otherwise fallback to audio file if available
+                val rawText = if (liveTranscript.isNotBlank()) {
+                    liveTranscript
+                } else if (audioFile != null && audioFile.exists() && audioFile.length() > WavAudioRecorder.WAV_HEADER_SIZE) {
+                    val prompt = DictationPromptBuilder.buildPrompt(customGlossary)
+                    whisperClient.transcribe(audioFile, prompt).text
+                } else {
+                    ""
+                }.trim()
+
+                if (audioFile?.exists() == true) {
+                    audioFile.delete()
+                }
+
+                if (rawText.isNotBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            status = DictationStatus.Structuring,
+                            provisionalText = rawText,
+                        )
+                    }
+
+                    val structuringResult = structuringClient.structureTranscript(rawText, precedingContext)
+                    abandonAudioFocus()
+
+                    val finalDoc = structuringResult.document
+                    val wasStructured = structuringResult.isSuccess
+
+                    _uiState.update {
+                        it.copy(
+                            status = DictationStatus.Completed,
+                            finalText = finalDoc.text,
+                            lastRawTranscript = rawText,
+                            hasRestorableOriginal = wasStructured,
+                            errorMessage = null,
+                        )
+                    }
+
+                    onResult(
+                        finalDoc.text,
+                        if (wasStructured) finalDoc else null,
+                        rawText,
+                        noteId,
+                        cursor,
+                        selLen,
+                    )
+
+                    if (!wasStructured) {
+                        delay(350)
+                        _uiState.update {
+                            if (it.status == DictationStatus.Completed) {
+                                it.copy(status = DictationStatus.Idle)
+                            } else it
+                        }
+                    }
+                } else {
+                    abandonAudioFocus()
+                    _uiState.update {
+                        it.copy(
+                            status = DictationStatus.Error,
+                            errorMessage = "No live speech detected.",
+                        )
+                    }
+                }
+            }
+        } else if (state.engine == DictationEngineType.OpenAiWhisper) {
             val audioFile = recorder.stop()
             currentRecordedFile = null
 
@@ -260,11 +371,14 @@ class DictationCoordinator(
         stopTimer()
         stopAmplitudeCollector()
 
-        if (_uiState.value.engine == DictationEngineType.OpenAiWhisper) {
+        if (_uiState.value.mode == DictationMode.Live) {
+            liveClient.cancel()
             recorder.cancel()
-            currentRecordedFile?.let {
-                if (it.exists()) it.delete()
-            }
+            currentRecordedFile?.let { if (it.exists()) it.delete() }
+            currentRecordedFile = null
+        } else if (_uiState.value.engine == DictationEngineType.OpenAiWhisper) {
+            recorder.cancel()
+            currentRecordedFile?.let { if (it.exists()) it.delete() }
             currentRecordedFile = null
         } else {
             scope.launch {
@@ -280,6 +394,8 @@ class DictationCoordinator(
                 audioAmplitude = 0f,
                 provisionalText = "",
                 finalText = "",
+                liveFinalizedText = "",
+                liveProvisionalText = "",
                 errorMessage = null,
             )
         }

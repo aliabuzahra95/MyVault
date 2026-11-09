@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.myvault.app.data.dictation.DictationCoordinator
 import com.myvault.app.data.dictation.DictationEngineType
+import com.myvault.app.data.dictation.DictationMode
 import com.myvault.app.data.dictation.DictationStatus
 import com.myvault.app.ui.components.DictationStatusBar
 import android.content.ClipboardManager as AndroidClipboardManager
@@ -225,6 +226,8 @@ fun EditorScreen(
     narrationState: NarrationUiState = NarrationUiState(),
     initialDictationEngine: String = "whisper",
     onDictationEngineChange: (String) -> Unit = {},
+    initialDictationMode: String = "standard",
+    onDictationModeChange: (String) -> Unit = {},
 ) {
     val colors = VaultThemeTokens.colors
     val context = LocalContext.current
@@ -312,6 +315,7 @@ fun EditorScreen(
     val dictationCoordinator = remember(context) {
         DictationCoordinator(context, editorScope).apply {
             setEngine(DictationEngineType.fromStoredValue(initialDictationEngine))
+            setMode(DictationMode.fromStoredValue(initialDictationMode))
         }
     }
     val dictationState by dictationCoordinator.uiState.collectAsState()
@@ -1102,6 +1106,13 @@ fun EditorScreen(
                             if (!canUndo) add(EditorTool.Undo)
                             if (!canRedo) add(EditorTool.Redo)
                             if (dictationState.isProcessing) add(EditorTool.Dictation)
+                        },
+                        isLiveMode = dictationState.isLiveMode,
+                        isLiveToggleEnabled = !dictationState.isRecording && !dictationState.isProcessing,
+                        onLiveModeToggle = {
+                            val newMode = if (dictationState.isLiveMode) com.myvault.app.data.dictation.DictationMode.Standard else com.myvault.app.data.dictation.DictationMode.Live
+                            dictationCoordinator.setMode(newMode)
+                            onDictationModeChange(newMode.storedValue)
                         },
                         onToolClick = { applyTool(it) },
                     )

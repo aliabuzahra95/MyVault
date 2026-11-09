@@ -1,14 +1,19 @@
 package com.myvault.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -29,17 +34,20 @@ import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.myvault.app.ui.theme.VaultShapes
 import com.myvault.app.ui.theme.VaultThemeTokens
 
@@ -49,6 +57,9 @@ fun EditorToolbar(
     tools: List<EditorTool> = EditorTool.entries,
     activeTools: Set<EditorTool> = emptySet(),
     disabledTools: Set<EditorTool> = emptySet(),
+    isLiveMode: Boolean = false,
+    isLiveToggleEnabled: Boolean = true,
+    onLiveModeToggle: (() -> Unit)? = null,
     onToolClick: (EditorTool) -> Unit = {},
 ) {
     val colors = VaultThemeTokens.colors
@@ -68,6 +79,7 @@ fun EditorToolbar(
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 tools.forEach { tool ->
                     ToolbarIcon(
@@ -76,8 +88,65 @@ fun EditorToolbar(
                         enabled = tool !in disabledTools,
                         onClick = { onToolClick(tool) },
                     )
+                    if (tool == EditorTool.Dictation && onLiveModeToggle != null) {
+                        LiveModeToggleChip(
+                            isLive = isLiveMode,
+                            enabled = isLiveToggleEnabled,
+                            onClick = onLiveModeToggle,
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveModeToggleChip(
+    isLive: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = VaultThemeTokens.colors
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(4.dp),
+        color = if (isLive) colors.accentSoft else colors.inset.copy(alpha = 0.5f),
+        border = BorderStroke(
+            0.5.dp,
+            if (isLive) colors.accentBorder else colors.border.copy(alpha = 0.6f),
+        ),
+        modifier = Modifier
+            .padding(start = 2.dp, end = 4.dp)
+            .height(24.dp)
+            .testTag("LiveModeToggle"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (isLive) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFE53935)),
+                )
+            }
+            Text(
+                text = if (isLive) "LIVE" else "Live",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = if (isLive) FontWeight.Bold else FontWeight.Normal,
+                ),
+                color = when {
+                    !enabled -> colors.textMuted.copy(alpha = 0.45f)
+                    isLive -> colors.accent
+                    else -> colors.textMuted
+                },
+            )
         }
     }
 }
@@ -146,18 +215,13 @@ enum class EditorTool(
     Image("Image", Icons.Rounded.Image),
 }
 
-@Preview(name = "EditorToolbar Light")
+@Preview(name = "EditorToolbar Preview")
 @Composable
-private fun EditorToolbarLightPreview() {
-    VaultComponentPreview(dark = false) {
-        EditorToolbar()
-    }
-}
-
-@Preview(name = "EditorToolbar Dark")
-@Composable
-private fun EditorToolbarDarkPreview() {
-    VaultComponentPreview(dark = true) {
-        EditorToolbar()
-    }
+private fun EditorToolbarPreview() {
+    EditorToolbar(
+        activeTools = setOf(EditorTool.Bold, EditorTool.Dictation),
+        disabledTools = setOf(EditorTool.Undo),
+        isLiveMode = true,
+        onLiveModeToggle = {},
+    )
 }
