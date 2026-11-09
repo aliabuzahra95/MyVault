@@ -1,1 +1,1 @@
-release/MyVault-v0.2.2-CourseStickies-EditorFormatting-signed.apk
+release/MyVault-v0.2.3-CourseStickyNotesExact-signed.apk

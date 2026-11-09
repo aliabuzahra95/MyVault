@@ -181,95 +181,18 @@ fun NotebookStickyNotesSection(
                     )
                 }
             }
-        } else if (prominentNotes.size == 1) {
-            // Single prominent note: full-width card with natural expansion
-            NotebookStickyCard(
-                note = prominentNotes[0],
-                onClick = { onNoteClick(prominentNotes[0]) },
-                isDark = isDark,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else if (prominentNotes.size == 2) {
-            // Two prominent notes: side-by-side 2-column layout
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                NotebookStickyCard(
-                    note = prominentNotes[0],
-                    onClick = { onNoteClick(prominentNotes[0]) },
-                    isDark = isDark,
-                    modifier = Modifier.weight(1f),
-                )
-                NotebookStickyCard(
-                    note = prominentNotes[1],
-                    onClick = { onNoteClick(prominentNotes[1]) },
-                    isDark = isDark,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        } else if (prominentNotes.size == 3) {
-            // Three prominent notes: row 1 (2 cards), row 2 (1 card)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    NotebookStickyCard(
-                        note = prominentNotes[0],
-                        onClick = { onNoteClick(prominentNotes[0]) },
-                        isDark = isDark,
-                        modifier = Modifier.weight(1f),
-                    )
-                    NotebookStickyCard(
-                        note = prominentNotes[1],
-                        onClick = { onNoteClick(prominentNotes[1]) },
-                        isDark = isDark,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                NotebookStickyCard(
-                    note = prominentNotes[2],
-                    onClick = { onNoteClick(prominentNotes[2]) },
-                    isDark = isDark,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
         } else {
-            // Four prominent notes: row 1 (2 cards), row 2 (2 cards)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+            // Full-width cards, stacked vertically (matching Course sticky-note layout)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                prominentNotes.forEach { note ->
                     NotebookStickyCard(
-                        note = prominentNotes[0],
-                        onClick = { onNoteClick(prominentNotes[0]) },
+                        note = note,
+                        onClick = { onNoteClick(note) },
                         isDark = isDark,
-                        modifier = Modifier.weight(1f),
-                    )
-                    NotebookStickyCard(
-                        note = prominentNotes[1],
-                        onClick = { onNoteClick(prominentNotes[1]) },
-                        isDark = isDark,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    NotebookStickyCard(
-                        note = prominentNotes[2],
-                        onClick = { onNoteClick(prominentNotes[2]) },
-                        isDark = isDark,
-                        modifier = Modifier.weight(1f),
-                    )
-                    NotebookStickyCard(
-                        note = prominentNotes[3],
-                        onClick = { onNoteClick(prominentNotes[3]) },
-                        isDark = isDark,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -285,14 +208,15 @@ fun NotebookStickyCard(
     isDark: Boolean = isSystemInDarkTheme(),
     showPinIndicator: Boolean = false,
 ) {
-    val tokens = NotebookStickyTheme.getTokens(note.colorPreset, isDark)
+    val colors = VaultThemeTokens.colors
+    val tokens = NotebookStickyTheme.getTokens(note.colorPreset, isDark, colors)
 
     Surface(
         onClick = onClick,
         shape = VaultShapes.sm,
         color = tokens.background,
         border = BorderStroke(1.dp, tokens.border),
-        modifier = modifier.defaultMinSize(minHeight = 70.dp),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
@@ -311,7 +235,7 @@ fun NotebookStickyCard(
                 text = note.text,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontSize = 13.sp,
-                    lineHeight = 18.5.sp,
+                    lineHeight = 18.sp,
                 ),
                 color = tokens.text,
                 maxLines = Int.MAX_VALUE,
@@ -322,7 +246,7 @@ fun NotebookStickyCard(
                 Icon(
                     imageVector = Icons.Rounded.PushPin,
                     contentDescription = "Pinned note",
-                    tint = tokens.textSecondary,
+                    tint = tokens.iconTint.copy(alpha = 0.7f),
                     modifier = Modifier.size(15.dp),
                 )
             }
@@ -418,7 +342,7 @@ fun NotebookStickyFormModal(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NotebookStickyColorPresets.forEach { preset ->
-                val tokens = NotebookStickyTheme.getTokens(preset, isDark)
+                val tokens = NotebookStickyTheme.getTokens(preset, isDark, colors)
                 val isSelected = colorPreset.equals(preset, ignoreCase = true)
 
                 Box(
@@ -581,10 +505,10 @@ fun NotebookStickyNotesViewAllModal(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 480.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 itemsIndexed(notes, key = { _, note -> note.id }) { index, note ->
-                    val tokens = NotebookStickyTheme.getTokens(note.colorPreset, isDark)
+                    val tokens = NotebookStickyTheme.getTokens(note.colorPreset, isDark, colors)
 
                     Surface(
                         shape = VaultShapes.sm,
@@ -651,7 +575,7 @@ fun NotebookStickyNotesViewAllModal(
                                 text = note.text,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontSize = 13.sp,
-                                    lineHeight = 18.5.sp,
+                                    lineHeight = 18.sp,
                                 ),
                                 color = tokens.text,
                                 maxLines = Int.MAX_VALUE,
