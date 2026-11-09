@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -61,6 +63,8 @@ fun DictationStatusBar(
     onCancelClick: () -> Unit,
     onEngineSelect: (DictationEngineType) -> Unit,
     onDismissError: () -> Unit,
+    onRestoreOriginal: () -> Unit = {},
+    onDismissRestorable: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = VaultThemeTokens.colors
@@ -68,13 +72,14 @@ fun DictationStatusBar(
     var engineMenuOpen by remember { mutableStateOf(false) }
 
     AnimatedVisibility(
-        visible = state.isActive || state.status == DictationStatus.Error,
+        visible = state.isActive || state.status == DictationStatus.Error || state.hasRestorableOriginal,
         enter = fadeIn(tween(140)) + slideInVertically(tween(140)) { it / 2 },
         exit = fadeOut(tween(120)) + slideOutVertically(tween(120)) { it / 2 },
         modifier = modifier.testTag("DictationStatusBar"),
     ) {
         val borderColor: Color = when {
             state.isRecording -> colors.accent.copy(alpha = 0.5f)
+            state.hasRestorableOriginal -> colors.accent.copy(alpha = 0.4f)
             state.status == DictationStatus.Error -> errorColor.copy(alpha = 0.5f)
             else -> colors.border
         }
@@ -95,136 +100,36 @@ fun DictationStatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Left: Indicator + Timer / Status
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f, fill = false),
-                ) {
-                    when (state.status) {
-                        DictationStatus.Listening -> {
-                            RecordingPulseDot()
-                            val minutes = state.elapsedSeconds / 60
-                            val seconds = state.elapsedSeconds % 60
-                            val timeStr = "%02d:%02d".format(minutes, seconds)
-                            Text(
-                                text = timeStr,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = colors.text,
-                            )
-                            // Live waveform amplitude bars
-                            AudioWaveformBars(amplitude = state.audioAmplitude)
-                        }
-                        DictationStatus.Processing -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(15.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.accent,
-                            )
-                            Text(
-                                text = "Transcribing speech...",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textSecondary,
-                            )
-                        }
-                        DictationStatus.Completed -> {
-                            Icon(
-                                Icons.Rounded.Check,
-                                contentDescription = "Completed",
-                                modifier = Modifier.size(16.dp),
-                                tint = colors.accent,
-                            )
-                            Text(
-                                text = "Inserted",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.accent,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        DictationStatus.Error -> {
-                            Icon(
-                                Icons.Rounded.ErrorOutline,
-                                contentDescription = "Error",
-                                modifier = Modifier.size(16.dp),
-                                tint = errorColor,
-                            )
-                            Text(
-                                text = state.errorMessage ?: "Dictation failed",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = errorColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
-                        else -> {
-                            Text(
-                                text = "Starting microphone...",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textMuted,
-                            )
-                        }
-                    }
-                }
-
-                // Center / Engine Badge
-                Box {
-                    Surface(
-                        onClick = {
-                            if (!state.isRecording && !state.isProcessing) {
-                                engineMenuOpen = true
-                            }
-                        },
-                        shape = RoundedCornerShape(6.dp),
-                        color = colors.inset,
-                        border = BorderStroke(0.5.dp, colors.border),
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                // If we have a restorable original banner
+                if (state.hasRestorableOriginal) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f, fill = false),
                     ) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "Structured",
+                            modifier = Modifier.size(15.dp),
+                            tint = colors.accent,
+                        )
                         Text(
-                            text = state.engine.shortName,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            text = "Note structured",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.accent,
                         )
                     }
 
-                    DropdownMenu(
-                        expanded = engineMenuOpen,
-                        onDismissRequest = { engineMenuOpen = false },
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        DictationEngineType.entries.forEach { engineType ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = engineType.displayName,
-                                        fontWeight = if (engineType == state.engine) FontWeight.Bold else FontWeight.Normal,
-                                    )
-                                },
-                                onClick = {
-                                    engineMenuOpen = false
-                                    onEngineSelect(engineType)
-                                },
-                            )
-                        }
-                    }
-                }
-
-                // Right: Action buttons (Stop / Cancel / Dismiss)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (state.isRecording) {
-                        // Stop & Insert button
                         Surface(
-                            onClick = onStopClick,
+                            onClick = onRestoreOriginal,
                             shape = RoundedCornerShape(6.dp),
-                            color = colors.accentSoft,
-                            border = BorderStroke(1.dp, colors.accentBorder),
-                            modifier = Modifier.testTag("DictationStopButton"),
+                            color = colors.inset,
+                            border = BorderStroke(0.5.dp, colors.border),
+                            modifier = Modifier.testTag("DictationRestoreOriginalButton"),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -232,49 +137,232 @@ fun DictationStatusBar(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(
-                                    Icons.Rounded.Check,
-                                    contentDescription = "Done",
-                                    modifier = Modifier.size(13.dp),
-                                    tint = colors.accent,
+                                    Icons.AutoMirrored.Rounded.Undo,
+                                    contentDescription = "Restore Original",
+                                    modifier = Modifier.size(12.dp),
+                                    tint = colors.textSecondary,
                                 )
                                 Text(
-                                    text = "Done",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.accent,
+                                    text = "Restore Original",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = colors.text,
                                 )
                             }
                         }
 
-                        // Cancel button
                         Surface(
-                            onClick = onCancelClick,
+                            onClick = onDismissRestorable,
                             shape = RoundedCornerShape(6.dp),
-                            color = Color.Transparent,
-                            modifier = Modifier.size(28.dp).testTag("DictationCancelButton"),
+                            color = colors.accentSoft,
+                            border = BorderStroke(0.5.dp, colors.accentBorder),
+                            modifier = Modifier.testTag("DictationKeepStructuredButton"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Keep",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = colors.accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                } else {
+                    // Left: Indicator + Timer / Status
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) {
+                        when (state.status) {
+                            DictationStatus.Listening -> {
+                                RecordingPulseDot()
+                                val minutes = state.elapsedSeconds / 60
+                                val seconds = state.elapsedSeconds % 60
+                                val timeStr = "%02d:%02d".format(minutes, seconds)
+                                Text(
+                                    text = timeStr,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = colors.text,
+                                )
+                                // Live waveform amplitude bars
+                                AudioWaveformBars(amplitude = state.audioAmplitude)
+                            }
+                            DictationStatus.Transcribing, DictationStatus.Processing -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(15.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.accent,
+                                )
+                                Text(
+                                    text = "Transcribing speech...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary,
+                                )
+                            }
+                            DictationStatus.Structuring -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(15.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.accent,
+                                )
+                                Text(
+                                    text = "Structuring note...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            DictationStatus.Completed -> {
                                 Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Cancel",
-                                    modifier = Modifier.size(14.dp),
-                                    tint = colors.textMuted,
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Completed",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = colors.accent,
+                                )
+                                Text(
+                                    text = "Inserted",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            DictationStatus.Error -> {
+                                Icon(
+                                    Icons.Rounded.ErrorOutline,
+                                    contentDescription = "Error",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = errorColor,
+                                )
+                                Text(
+                                    text = state.errorMessage ?: "Dictation failed",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = errorColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            else -> {
+                                Text(
+                                    text = "Starting microphone...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textMuted,
                                 )
                             }
                         }
-                    } else if (state.status == DictationStatus.Error) {
+                    }
+
+                    // Center / Engine Badge
+                    Box {
                         Surface(
-                            onClick = onDismissError,
+                            onClick = {
+                                if (!state.isRecording && !state.isProcessing) {
+                                    engineMenuOpen = true
+                                }
+                            },
                             shape = RoundedCornerShape(6.dp),
-                            color = Color.Transparent,
-                            modifier = Modifier.size(28.dp),
+                            color = colors.inset,
+                            border = BorderStroke(0.5.dp, colors.border),
+                            modifier = Modifier.padding(horizontal = 4.dp),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Dismiss",
-                                    modifier = Modifier.size(14.dp),
-                                    tint = colors.textSecondary,
+                            Text(
+                                text = state.engine.shortName,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = engineMenuOpen,
+                            onDismissRequest = { engineMenuOpen = false },
+                        ) {
+                            DictationEngineType.entries.forEach { engineType ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = engineType.displayName,
+                                            fontWeight = if (engineType == state.engine) FontWeight.Bold else FontWeight.Normal,
+                                        )
+                                    },
+                                    onClick = {
+                                        engineMenuOpen = false
+                                        onEngineSelect(engineType)
+                                    },
                                 )
+                            }
+                        }
+                    }
+
+                    // Right: Action buttons (Stop / Cancel / Dismiss)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (state.isRecording) {
+                            // Stop & Insert button
+                            Surface(
+                                onClick = onStopClick,
+                                shape = RoundedCornerShape(6.dp),
+                                color = colors.accentSoft,
+                                border = BorderStroke(1.dp, colors.accentBorder),
+                                modifier = Modifier.testTag("DictationStopButton"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = "Done",
+                                        modifier = Modifier.size(13.dp),
+                                        tint = colors.accent,
+                                    )
+                                    Text(
+                                        text = "Done",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.accent,
+                                    )
+                                }
+                            }
+
+                            // Cancel button
+                            Surface(
+                                onClick = onCancelClick,
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color.Transparent,
+                                modifier = Modifier.size(28.dp).testTag("DictationCancelButton"),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Cancel",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = colors.textMuted,
+                                    )
+                                }
+                            }
+                        } else if (state.status == DictationStatus.Error) {
+                            Surface(
+                                onClick = onDismissError,
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color.Transparent,
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Dismiss error",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = colors.textMuted,
+                                    )
+                                }
                             }
                         }
                     }
@@ -285,64 +373,60 @@ fun DictationStatusBar(
 }
 
 @Composable
-private fun RecordingPulseDot() {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val alpha by infiniteTransition.animateFloat(
+private fun RecordingPulseDot(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "pulse")
+    val alpha by transition.animateFloat(
         initialValue = 0.35f,
-        targetValue = 1f,
+        targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(700, easing = FastOutSlowInEasing),
+            animation = tween(650, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "dotAlpha",
     )
 
     Box(
-        modifier = Modifier
-            .size(9.dp)
+        modifier = modifier
+            .size(8.dp)
             .clip(CircleShape)
             .background(Color(0xFFE53935).copy(alpha = alpha)),
     )
 }
 
 @Composable
-private fun AudioWaveformBars(amplitude: Float) {
+private fun AudioWaveformBars(
+    amplitude: Float,
+    modifier: Modifier = Modifier,
+) {
     val colors = VaultThemeTokens.colors
     val clamped = amplitude.coerceIn(0f, 1f)
 
     Row(
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.height(14.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.height(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val bar1Height = (4.dp + (10.dp * (clamped * 0.7f))).coerceIn(4.dp, 14.dp)
-        val bar2Height = (4.dp + (10.dp * clamped)).coerceIn(4.dp, 14.dp)
-        val bar3Height = (4.dp + (10.dp * (clamped * 0.85f))).coerceIn(4.dp, 14.dp)
-        val bar4Height = (4.dp + (10.dp * (clamped * 0.5f))).coerceIn(4.dp, 14.dp)
+        val bar1Height = (4 + clamped * 10).dp
+        val bar2Height = (3 + clamped * 11).dp
+        val bar3Height = (5 + clamped * 8).dp
+        val bar4Height = (3 + clamped * 9).dp
 
-        Box(
-            modifier = Modifier
-                .size(width = 2.5.dp, height = bar1Height)
-                .clip(CircleShape)
-                .background(colors.accent.copy(alpha = 0.7f)),
-        )
-        Box(
-            modifier = Modifier
-                .size(width = 2.5.dp, height = bar2Height)
-                .clip(CircleShape)
-                .background(colors.accent),
-        )
-        Box(
-            modifier = Modifier
-                .size(width = 2.5.dp, height = bar3Height)
-                .clip(CircleShape)
-                .background(colors.accent.copy(alpha = 0.85f)),
-        )
-        Box(
-            modifier = Modifier
-                .size(width = 2.5.dp, height = bar4Height)
-                .clip(CircleShape)
-                .background(colors.accent.copy(alpha = 0.6f)),
-        )
+        WaveformBar(bar1Height, colors.accent)
+        WaveformBar(bar2Height, colors.accent)
+        WaveformBar(bar3Height, colors.accent)
+        WaveformBar(bar4Height, colors.accent)
     }
+}
+
+@Composable
+private fun WaveformBar(
+    height: androidx.compose.ui.unit.Dp,
+    color: Color,
+) {
+    Box(
+        modifier = Modifier
+            .size(width = 2.dp, height = height)
+            .clip(RoundedCornerShape(1.dp))
+            .background(color),
+    )
 }

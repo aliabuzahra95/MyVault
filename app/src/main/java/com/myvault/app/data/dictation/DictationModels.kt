@@ -1,10 +1,14 @@
 package com.myvault.app.data.dictation
 
+import com.myvault.app.ui.screens.VaultRichTextDocument
+
 enum class DictationStatus {
     Idle,
     Starting,
     Listening,
     Processing,
+    Transcribing,
+    Structuring,
     Completed,
     Error,
 }
@@ -42,12 +46,19 @@ data class DictationUiState(
     val targetNoteId: String? = null,
     val cursorPosition: Int = 0,
     val selectionLength: Int = 0,
+    val lastRawTranscript: String? = null,
+    val hasRestorableOriginal: Boolean = false,
 ) {
     val isRecording: Boolean
         get() = status == DictationStatus.Listening
 
     val isProcessing: Boolean
-        get() = status == DictationStatus.Processing
+        get() = status == DictationStatus.Processing ||
+            status == DictationStatus.Transcribing ||
+            status == DictationStatus.Structuring
+
+    val isStructuring: Boolean
+        get() = status == DictationStatus.Structuring
 
     val isActive: Boolean
         get() = status != DictationStatus.Idle && status != DictationStatus.Completed
@@ -55,6 +66,9 @@ data class DictationUiState(
 
 data class DictationResult(
     val text: String = "",
+    val rawTranscript: String = "",
+    val structuredDocument: VaultRichTextDocument? = null,
+    val wasStructured: Boolean = false,
     val engineName: String = "",
     val latencyMs: Long = 0L,
     val errorMessage: String? = null,
@@ -68,7 +82,8 @@ object DictationPromptBuilder {
         "Islamic philosophy, theology, kalam, aqidah, and fiqh: " +
         "Ibn Taymiyyah, kalam, aqidah, tawhid, wajib al-wujud, dalil al-imkan, jawhar, arad, " +
         "huduth, sifat, contingency, necessary existence, cosmological argument, " +
-        "hadith, sunnah, usul al-fiqh, qiyas, ijma, mutakallimun, falsafa, tafsir."
+        "hadith, sunnah, usul al-fiqh, qiyas, ijma, mutakallimun, falsafa, tafsir, " +
+        "dalil al-huduth, huduth al-ajsam, huduth al-arad, kulla shayin hadith, kulla shayin laha sabab, la buddah min sani' aw sabab."
 
     fun buildPrompt(customTerms: String? = null): String {
         val base = DEFAULT_ISLAMIC_GLOSSARY.trim()

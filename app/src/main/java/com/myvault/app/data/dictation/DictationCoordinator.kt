@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import com.myvault.app.ui.screens.VaultRichTextDocument
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,6 +24,7 @@ class DictationCoordinator(
     private val recorder: WavAudioRecorder = WavAudioRecorder(context),
     private val whisperClient: WhisperTranscriptionClient = WhisperTranscriptionClient(),
     private val offlineClient: OfflineSpeechRecognizerClient = OfflineSpeechRecognizerClient(context),
+    private val structuringClient: DictationStructuringClient = DictationStructuringClient(),
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -68,6 +70,7 @@ class DictationCoordinator(
                 targetNoteId = noteId,
                 cursorPosition = cursorPosition,
                 selectionLength = selectionLength,
+                hasRestorableOriginal = false,
             )
         }
 
@@ -119,7 +122,15 @@ class DictationCoordinator(
     }
 
     fun stopDictation(
-        onResult: (text: String, targetNoteId: String, cursorPosition: Int, selectionLength: Int) -> Unit,
+        precedingContext: String? = null,
+        onResult: (
+            text: String,
+            structuredDoc: VaultRichTextDocument?,
+            rawTranscript: String,
+            targetNoteId: String,
+            cursorPosition: Int,
+            selectionLength: Int,
+        ) -> Unit,
     ) {
         if (!_uiState.value.isRecording) return
 
@@ -128,7 +139,7 @@ class DictationCoordinator(
         val cursor = state.cursorPosition
         val selLen = state.selectionLength
 
-        _uiState.update { it.copy(status = DictationStatus.Processing) }
+        _uiState.update { it.copy(status = DictationStatus.Transcribing) }
         stopTimer()
         stopAmplitudeCollector()
 
@@ -150,26 +161,51 @@ class DictationCoordinator(
             scope.launch {
                 val prompt = DictationPromptBuilder.buildPrompt(customGlossary)
                 val result = whisperClient.transcribe(audioFile, prompt)
-                abandonAudioFocus()
 
                 if (result.isSuccess && result.text.isNotBlank()) {
+                    val rawText = result.text.trim()
+                    _uiState.update {
+                        it.copy(
+                            status = DictationStatus.Structuring,
+                            provisionalText = rawText,
+                        )
+                    }
+
+                    val structuringResult = structuringClient.structureTranscript(rawText, precedingContext)
+                    abandonAudioFocus()
+
+                    val finalDoc = structuringResult.document
+                    val wasStructured = structuringResult.isSuccess
+
                     _uiState.update {
                         it.copy(
                             status = DictationStatus.Completed,
-                            finalText = result.text,
+                            finalText = finalDoc.text,
+                            lastRawTranscript = rawText,
+                            hasRestorableOriginal = wasStructured,
                             errorMessage = null,
                         )
                     }
-                    onResult(result.text, noteId, cursor, selLen)
 
-                    // Briefly show completed state, then return to idle
-                    delay(350)
-                    _uiState.update {
-                        if (it.status == DictationStatus.Completed) {
-                            it.copy(status = DictationStatus.Idle)
-                        } else it
+                    onResult(
+                        finalDoc.text,
+                        if (wasStructured) finalDoc else null,
+                        rawText,
+                        noteId,
+                        cursor,
+                        selLen,
+                    )
+
+                    if (!wasStructured) {
+                        delay(350)
+                        _uiState.update {
+                            if (it.status == DictationStatus.Completed) {
+                                it.copy(status = DictationStatus.Idle)
+                            } else it
+                        }
                     }
                 } else {
+                    abandonAudioFocus()
                     _uiState.update {
                         it.copy(
                             status = DictationStatus.Error,
@@ -200,7 +236,6 @@ class DictationCoordinator(
                     errorMessage = null,
                 )
             }
-            // Offline results are delivered when completed
         } else {
             _uiState.update {
                 it.copy(
@@ -208,6 +243,16 @@ class DictationCoordinator(
                     errorMessage = result.errorMessage ?: "Offline transcription failed.",
                 )
             }
+        }
+    }
+
+    fun dismissRestorableOriginal() {
+        _uiState.update {
+            it.copy(
+                status = DictationStatus.Idle,
+                hasRestorableOriginal = false,
+                lastRawTranscript = null,
+            )
         }
     }
 

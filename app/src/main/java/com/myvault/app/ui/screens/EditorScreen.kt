@@ -315,6 +315,7 @@ fun EditorScreen(
         }
     }
     val dictationState by dictationCoordinator.uiState.collectAsState()
+    var activeDictationSession by remember { mutableStateOf<ActiveDictationSession?>(null) }
 
     DisposableEffect(noteId) {
         onDispose {
@@ -833,10 +834,87 @@ fun EditorScreen(
         bodyFocusRequester.requestFocus()
     }
 
+    fun insertDictatedResult(
+        text: String,
+        structuredDoc: VaultRichTextDocument?,
+        rawTranscript: String,
+        targetNoteId: String,
+        cursor: Int,
+        selLen: Int,
+    ) {
+        if (noteId != targetNoteId || text.isBlank()) return
+
+        val safeCurrent = sanitizeVaultTextFieldValue(bodyValue)
+        val currentText = safeCurrent.text
+        val insertPos = cursor.coerceIn(0, currentText.length)
+        val replaceEnd = (insertPos + selLen).coerceIn(insertPos, currentText.length)
+
+        activeDictationSession = ActiveDictationSession(
+            targetNoteId = targetNoteId,
+            rawTranscript = rawTranscript,
+            preInsertionValue = safeCurrent,
+            preInsertionMarks = styleMarks,
+            preInsertionLinks = noteLinks,
+            cursor = insertPos,
+            selLen = replaceEnd - insertPos,
+        )
+
+        if (structuredDoc != null && structuredDoc.text.isNotBlank()) {
+            val needsLeadingNewline = insertPos > 0 && currentText[insertPos - 1] != '\n'
+            val docToInsert = if (needsLeadingNewline) {
+                VaultRichTextDocument(
+                    text = "\n\n" + structuredDoc.text,
+                    styleMarks = structuredDoc.styleMarks.map { it.copy(start = it.start + 2, end = it.end + 2) },
+                    noteLinks = structuredDoc.noteLinks.map { it.copy(start = it.start + 2, end = it.end + 2) },
+                )
+            } else {
+                structuredDoc
+            }
+
+            val inserted = insertVaultRichTextDocumentAtSelection(
+                value = safeCurrent.copy(selection = TextRange(insertPos, replaceEnd)),
+                marks = styleMarks,
+                noteLinks = noteLinks,
+                inserted = docToInsert,
+            )
+            bodyValue = inserted.value
+            styleMarks = inserted.styleMarks
+            noteLinks = inserted.noteLinks
+            pendingInlineStyles = null
+            colorToolbarOpen = false
+            bodyFocusRequester.requestFocus()
+        } else {
+            insertDictatedText(text, targetNoteId, cursor, selLen)
+        }
+    }
+
+    fun restoreOriginalTranscript() {
+        val session = activeDictationSession ?: return
+        if (session.targetNoteId != (noteId ?: "")) return
+
+        bodyValue = session.preInsertionValue
+        styleMarks = session.preInsertionMarks
+        noteLinks = session.preInsertionLinks
+        pendingInlineStyles = null
+
+        insertDictatedText(session.rawTranscript, session.targetNoteId, session.cursor, session.selLen)
+
+        activeDictationSession = null
+        dictationCoordinator.dismissRestorableOriginal()
+        Toast.makeText(context, "Restored original transcript", Toast.LENGTH_SHORT).show()
+    }
+
+    fun keepStructuredResult() {
+        activeDictationSession = null
+        dictationCoordinator.dismissRestorableOriginal()
+    }
+
     fun toggleDictation() {
         if (dictationState.isRecording) {
-            dictationCoordinator.stopDictation { text, targetNoteId, cursor, selLen ->
-                insertDictatedText(text, targetNoteId, cursor, selLen)
+            dictationCoordinator.stopDictation(
+                precedingContext = bodyValue.text.take(bodyValue.selection.min),
+            ) { text, structuredDoc, rawTranscript, targetNoteId, cursor, selLen ->
+                insertDictatedResult(text, structuredDoc, rawTranscript, targetNoteId, cursor, selLen)
             }
         } else if (!dictationState.isProcessing) {
             val hasPermission = ContextCompat.checkSelfPermission(
@@ -997,16 +1075,23 @@ fun EditorScreen(
                 DictationStatusBar(
                     state = dictationState,
                     onStopClick = {
-                        dictationCoordinator.stopDictation { text, targetNoteId, cursor, selLen ->
-                            insertDictatedText(text, targetNoteId, cursor, selLen)
+                        dictationCoordinator.stopDictation(
+                            precedingContext = bodyValue.text.take(bodyValue.selection.min),
+                        ) { text, structuredDoc, rawTranscript, targetNoteId, cursor, selLen ->
+                            insertDictatedResult(text, structuredDoc, rawTranscript, targetNoteId, cursor, selLen)
                         }
                     },
-                    onCancelClick = { dictationCoordinator.cancelDictation() },
+                    onCancelClick = {
+                        activeDictationSession = null
+                        dictationCoordinator.cancelDictation()
+                    },
                     onEngineSelect = { engine ->
                         dictationCoordinator.setEngine(engine)
                         onDictationEngineChange(engine.storedValue)
                     },
                     onDismissError = { dictationCoordinator.dismissError() },
+                    onRestoreOriginal = { restoreOriginalTranscript() },
+                    onDismissRestorable = { keepStructuredResult() },
                 )
                 Box {
                     EditorToolbar(
@@ -2670,3 +2755,13 @@ private fun TextFieldValue.activeMentionRange(): TextRange? {
     }
     return null
 }
+
+private data class ActiveDictationSession(
+    val targetNoteId: String,
+    val rawTranscript: String,
+    val preInsertionValue: TextFieldValue,
+    val preInsertionMarks: List<VaultStyleMark>,
+    val preInsertionLinks: List<VaultNoteLink>,
+    val cursor: Int,
+    val selLen: Int,
+)
