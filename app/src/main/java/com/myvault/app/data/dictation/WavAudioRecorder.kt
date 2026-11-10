@@ -31,6 +31,12 @@ class WavAudioRecorder(
         const val CHANNELS = 1
         const val WAV_HEADER_SIZE = 44
         const val MAX_FILE_SIZE_BYTES = 24 * 1024 * 1024 // 24 MB safety limit for Whisper
+
+        // Energy thresholds for Voice Activity Detection (VAD).
+        // Pure silence and low background ambient noise produce RMS typically under 120.
+        // Audible human speech produces RMS consistently above 200.
+        const val SPEECH_RMS_THRESHOLD = 200f
+        const val MIN_VOICE_FRAMES_REQUIRED = 3 // ~190ms of audible voice energy
     }
 
     private var audioRecord: AudioRecord? = null
@@ -41,14 +47,35 @@ class WavAudioRecorder(
     private val _amplitude = MutableStateFlow(0f)
     val amplitude: StateFlow<Float> = _amplitude.asStateFlow()
 
+    @Volatile
+    private var peakRms = 0f
+
+    @Volatile
+    private var totalVoiceFrames = 0
+
+    @Volatile
+    private var totalFramesRecorded = 0
+
     val isRecording: Boolean
         get() = isRecordingInternal
+
+    /**
+     * Determines whether the recorded audio contains genuine intelligible speech energy
+     * as opposed to pure silence, room hiss, or accidental brief taps.
+     */
+    fun hasSpeechActivity(): Boolean {
+        return peakRms >= SPEECH_RMS_THRESHOLD && totalVoiceFrames >= MIN_VOICE_FRAMES_REQUIRED
+    }
 
     @SuppressLint("MissingPermission")
     fun start(scope: CoroutineScope): File {
         if (isRecordingInternal) {
             currentOutputFile?.let { return it }
         }
+
+        peakRms = 0f
+        totalVoiceFrames = 0
+        totalFramesRecorded = 0
 
         val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
         val bufferSize = (minBufferSize * 2).coerceAtLeast(4096)
@@ -88,7 +115,7 @@ class WavAudioRecorder(
                 while (isActive && isRecordingInternal) {
                     val readCount = record.read(shortBuffer, 0, shortBuffer.size)
                     if (readCount > 0) {
-                        // Calculate RMS amplitude for live UI feedback
+                        // Calculate RMS amplitude for live UI feedback & VAD
                         var sumSquares = 0.0
                         for (i in 0 until readCount) {
                             val sample = shortBuffer[i].toDouble()
@@ -100,6 +127,15 @@ class WavAudioRecorder(
                             byteBuffer[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
                         }
                         val rms = sqrt(sumSquares / readCount).toFloat()
+
+                        if (rms > peakRms) {
+                            peakRms = rms
+                        }
+                        totalFramesRecorded++
+                        if (rms >= SPEECH_RMS_THRESHOLD) {
+                            totalVoiceFrames++
+                        }
+
                         // Normalize 0..32767 to 0f..1f with slight boost for conversational sensitivity
                         val normalized = ((rms / 4000f).coerceIn(0f, 1f))
                         _amplitude.value = normalized
@@ -160,6 +196,9 @@ class WavAudioRecorder(
         isRecordingInternal = false
         recordingJob?.cancel()
         recordingJob = null
+        peakRms = 0f
+        totalVoiceFrames = 0
+        totalFramesRecorded = 0
 
         audioRecord?.apply {
             runCatching {

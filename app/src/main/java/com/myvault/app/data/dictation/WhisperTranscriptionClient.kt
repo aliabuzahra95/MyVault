@@ -60,6 +60,15 @@ class WhisperTranscriptionClient(
             }
 
             val text = responseJson.optString("text").trim()
+
+            if (isKnownSilenceHallucination(text)) {
+                return@withContext DictationResult(
+                    engineName = "Whisper AI",
+                    latencyMs = measuredLatency,
+                    errorMessage = "No speech was detected in the recording.",
+                )
+            }
+
             DictationResult(
                 text = text,
                 engineName = "Whisper AI",
@@ -83,6 +92,19 @@ class WhisperTranscriptionClient(
         }
     }
 
+    private fun isKnownSilenceHallucination(text: String): Boolean {
+        if (text.isBlank()) return true
+        val normalized = text.trim().lowercase().removeSuffix(".")
+        return normalized == "bi hurmati l-fatiha" ||
+            normalized == "bi hurmatil fatiha" ||
+            normalized == "al-fatiha" ||
+            normalized == "al fatiha" ||
+            normalized == "subtitles by" ||
+            normalized == "thank you for watching" ||
+            normalized == "thanks for watching" ||
+            normalized.contains("amara.org")
+    }
+
     private fun postTranscription(
         apiKey: String,
         audioFile: File,
@@ -102,6 +124,10 @@ class WhisperTranscriptionClient(
 
             BufferedOutputStream(connection.outputStream).use { output ->
                 output.writeFormField(boundary, "model", model)
+                // Force English transcription language to guarantee no false classification into Indonesian/Malay
+                output.writeFormField(boundary, "language", "en")
+                // Temperature 0.0 forces deterministic greedy decoding and minimizes speculative hallucinations
+                output.writeFormField(boundary, "temperature", "0.0")
                 if (!prompt.isNullOrBlank()) {
                     output.writeFormField(boundary, "prompt", prompt.trim())
                 }
@@ -153,21 +179,18 @@ class WhisperTranscriptionClient(
     }
 
     private fun Throwable.toFriendlyMessage(): String = when (this) {
+        is UnknownHostException -> "No internet connection. Switch to Offline Recognizer in settings."
+        is SocketTimeoutException -> "OpenAI request timed out. Check your connection or try again."
         is WhisperApiException -> when (statusCode) {
-            401 -> "Invalid OpenAI API key. Please check your credentials in settings."
-            429 -> "OpenAI rate limit or usage limit reached. Please verify your account billing."
-            in 500..599 -> "OpenAI transcription server error ($statusCode). Please try again in a moment."
-            else -> {
-                val parsed = runCatching { JSONObject(errorBody).optJSONObject("error")?.optString("message") }.getOrNull()
-                parsed?.takeIf { it.isNotBlank() } ?: "Transcription failed ($statusCode)."
-            }
+            401 -> "Invalid OpenAI API key. Update it in local.properties or settings."
+            429 -> "OpenAI rate limit or credit quota exceeded. Check your OpenAI account."
+            in 500..599 -> "OpenAI transcription service is temporarily unavailable. Try again shortly."
+            else -> "OpenAI Whisper error ($statusCode): ${message ?: "Unknown error"}"
         }
-        is SocketTimeoutException -> "Transcription request timed out. Please check your network connection."
-        is UnknownHostException -> "No internet connection. Please reconnect or switch to Offline dictation."
-        is IOException -> message ?: "Network error during transcription."
-        else -> message ?: "Unexpected dictation error."
+        is IOException -> "Network error during transcription: ${message ?: "Connection failed"}"
+        else -> message ?: "Transcription failed."
     }
-
-    class WhisperApiException(val statusCode: Int, val errorBody: String) :
-        Exception("Whisper transcription failed with HTTP $statusCode: $errorBody")
 }
+
+class WhisperApiException(val statusCode: Int, responseBody: String) :
+    IOException("HTTP $statusCode: $responseBody")

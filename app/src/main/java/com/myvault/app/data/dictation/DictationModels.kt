@@ -109,7 +109,7 @@ object DictationPromptBuilder {
         "Ibn Taymiyyah, kalam, aqidah, tawhid, wajib al-wujud, dalil al-imkan, jawhar, arad, " +
         "huduth, sifat, contingency, necessary existence, cosmological argument, " +
         "hadith, sunnah, usul al-fiqh, qiyas, ijma, mutakallimun, falsafa, tafsir, " +
-        "dalil al-huduth, huduth al-ajsam, huduth al-arad, kulla shayin hadith, kulla shayin laha sabab, la buddah min sani' aw sabab."
+        "dalil al-huduth, huduth al-ajsam, huduth al-arad, kulla shayin hadith, kulla shayin laha sabab."
 
     fun buildPrompt(customTerms: String? = null): String {
         val base = DEFAULT_ISLAMIC_GLOSSARY.trim()
