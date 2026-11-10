@@ -1,1 +1,1 @@
-release/MyVault-v0.2.7-LogicalDistinctions-signed.apk
+release/MyVault-v0.2.8-TextSelectionAutoScroll-signed.apk

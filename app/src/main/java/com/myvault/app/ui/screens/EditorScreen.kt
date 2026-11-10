@@ -646,6 +646,10 @@ fun EditorScreen(
         val previousValue = sanitizeVaultTextFieldValue(bodyValue)
         val safeUpdatedValue = sanitizeVaultTextFieldValue(updatedValue)
         if (safeUpdatedValue.text == previousValue.text) {
+            // Protect active selection from accidental collapse caused by secondary touches or background gesture conflict while dragging selection handle
+            if (selectionDragging && !previousValue.selection.collapsed && safeUpdatedValue.selection.collapsed) {
+                return
+            }
             if (safeUpdatedValue.selection != previousValue.selection) {
                 pendingInlineStyles = null
             }

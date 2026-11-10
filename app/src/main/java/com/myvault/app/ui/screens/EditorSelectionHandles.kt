@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -21,6 +23,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 
 internal fun editorSelectionVelocity(y: Float, top: Float, bottom: Float, band: Float, maxSpeed: Float): Float {
     if (bottom <= top || band <= 0f) return 0f
@@ -34,6 +37,16 @@ internal fun editorSelectionVelocity(y: Float, top: Float, bottom: Float, band: 
 
 internal fun editorExtendedSelection(selection: TextRange, movingStart: Boolean, offset: Int): TextRange =
     if (movingStart) TextRange(offset, selection.end) else TextRange(selection.start, offset)
+
+internal fun editorExtendSelectionWithAnchor(
+    fixedAnchor: Int,
+    currentOffset: Int,
+    fallback: TextRange,
+): TextRange {
+    val start = minOf(fixedAnchor, currentOffset)
+    val end = maxOf(fixedAnchor, currentOffset)
+    return if (start == end) fallback else TextRange(start, end)
+}
 
 /** Native TextField still owns editing/selection; these handles add outer-viewport edge scrolling. */
 @Composable
@@ -56,85 +69,173 @@ internal fun EditorSelectionHandles(
     val currentDragActive by rememberUpdatedState(onDragActive)
     val currentFieldOrigin by rememberUpdatedState(fieldOrigin)
     val currentViewport by rememberUpdatedState(viewport)
+
     var draggingStart by remember { mutableStateOf<Boolean?>(null) }
+    var draggingFixedAnchor by remember { mutableIntStateOf(0) }
     var pointer by remember { mutableStateOf(Offset.Zero) }
     var contentOrigin by remember { mutableStateOf(Offset.Zero) }
-    var popupOrigin by remember { mutableStateOf(Offset.Zero) }
     var dragScroll by remember { mutableFloatStateOf(0f) }
+
     val density = LocalDensity.current
-    val handleSize = with(density) { 36.dp.toPx() }
+    val handleBoxDp = 48.dp
+    val handleBoxPx = with(density) { handleBoxDp.toPx() }
     val edgeBand = with(density) { 56.dp.toPx() }
-    val maxSpeed = with(density) { 680.dp.toPx() }
+    val maxSpeed = with(density) { 750.dp.toPx() }
+
+    // Use windowType 1005 (TYPE_APPLICATION_ABOVE_SUB_PANEL) so custom handles are layered above native handles
+    val handlePopupProperties = remember {
+        PopupProperties(
+            focusable = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            securePolicy = SecureFlagPolicy.Inherit,
+            excludeFromSystemGesture = true,
+            clippingEnabled = false,
+            usePlatformDefaultWidth = false,
+            windowType = 1005,
+            windowToken = null,
+        )
+    }
 
     fun extend() {
-        val start = draggingStart ?: return
-        val y = pointer.y.coerceIn(currentViewport.top + 1f, currentViewport.bottom - 1f)
-        val position = Offset(pointer.x - contentOrigin.x, y - contentOrigin.y + dragScroll)
-        val offset = currentMapping.transformedToOriginal(currentLayout.getOffsetForPosition(position))
+        if (draggingStart == null) return
+        val anchor = draggingFixedAnchor
+        val yInViewport = pointer.y.coerceIn(currentViewport.top, currentViewport.bottom)
+        val position = Offset(
+            (pointer.x - contentOrigin.x).coerceAtLeast(0f),
+            (yInViewport - contentOrigin.y + dragScroll).coerceAtLeast(0f)
+        )
+        val transformedOffset = currentLayout.getOffsetForPosition(position)
+        val rawOffset = currentMapping.transformedToOriginal(transformedOffset)
             .coerceIn(0, currentValue.text.length)
-        val selection = editorExtendedSelection(currentValue.selection, start, offset)
-        if (!selection.collapsed) currentSelection(selection)
+        val newSelection = editorExtendSelectionWithAnchor(anchor, rawOffset, currentValue.selection)
+        if (!newSelection.collapsed && newSelection != currentValue.selection) {
+            currentSelection(newSelection)
+        }
     }
 
     LaunchedEffect(draggingStart) {
         if (draggingStart == null) return@LaunchedEffect
-        var last = withFrameNanos { it }
+        var lastNanos = withFrameNanos { it }
         while (draggingStart != null) {
-            val now = withFrameNanos { it }
+            val nowNanos = withFrameNanos { it }
             if (draggingStart == null) break
-            val seconds = ((now - last) / 1_000_000_000f).coerceAtMost(0.032f)
-            last = now
-            val velocity = editorSelectionVelocity(pointer.y, currentViewport.top, currentViewport.bottom, edgeBand, maxSpeed)
+            val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.032f)
+            lastNanos = nowNanos
+            val velocity = editorSelectionVelocity(
+                pointer.y,
+                currentViewport.top,
+                currentViewport.bottom,
+                edgeBand,
+                maxSpeed
+            )
             if (velocity != 0f) {
-                dragScroll += scroll.scrollBy(velocity * seconds)
+                val scrolled = scroll.scrollBy(velocity * dt)
+                dragScroll += scrolled
                 extend()
             }
         }
     }
-    DisposableEffect(Unit) { onDispose { currentDragActive(false) } }
 
-    for (start in listOf(true, false)) {
-        key(start) {
-            val offset = if (start) value.selection.start else value.selection.end
-            val cursor = layout.getCursorRect(mapping.originalToTransformed(offset))
-            val anchor = fieldOrigin + Offset(cursor.left, cursor.bottom)
-            val visible = anchor.y in viewport.top..viewport.bottom
-            if (visible || draggingStart == start) {
-                val origin = if (draggingStart == start) popupOrigin else anchor - Offset(handleSize / 2f, 0f)
-                val latestOrigin by rememberUpdatedState(origin)
-                val latestAnchor by rememberUpdatedState(anchor)
-                val provider = remember(origin) {
+    DisposableEffect(Unit) {
+        onDispose {
+            currentDragActive(false)
+        }
+    }
+
+    for (isStart in listOf(true, false)) {
+        key(isStart) {
+            val currentSel = value.selection
+            val selStart = minOf(currentSel.start, currentSel.end)
+            val selEnd = maxOf(currentSel.start, currentSel.end)
+            val targetOffset = if (isStart) selStart else selEnd
+            val transformedOffset = mapping.originalToTransformed(targetOffset)
+            val cursorRect = layout.getCursorRect(transformedOffset)
+            val anchor = fieldOrigin + Offset(cursorRect.left, cursorRect.bottom)
+            val visible = anchor.y in (viewport.top - 16f)..(viewport.bottom + 16f)
+
+            if (visible || draggingStart == isStart) {
+                val isCurrentlyDragging = draggingStart == isStart
+                val provider = remember(isCurrentlyDragging, isCurrentlyDragging.let { if (it) pointer else anchor }) {
                     object : PopupPositionProvider {
-                        override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
-                            layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset =
-                            IntOffset(origin.x.toInt(), origin.y.toInt())
+                        override fun calculatePosition(
+                            anchorBounds: IntRect,
+                            windowSize: IntSize,
+                            layoutDirection: LayoutDirection,
+                            popupContentSize: IntSize
+                        ): IntOffset {
+                            return if (isCurrentlyDragging) {
+                                IntOffset(
+                                    (pointer.x - handleBoxPx / 2f).toInt(),
+                                    (pointer.y - handleBoxPx / 2f).toInt()
+                                )
+                            } else {
+                                IntOffset(
+                                    (anchor.x - handleBoxPx / 2f).toInt(),
+                                    anchor.y.toInt()
+                                )
+                            }
+                        }
                     }
                 }
-                Popup(popupPositionProvider = provider, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
-                    Canvas(Modifier.size(36.dp).testTag(if (start) "EditorSelectionStart" else "EditorSelectionEnd")
-                        .pointerInput(start) {
-                            detectDragGestures(
-                                onDragStart = {
-                                    popupOrigin = latestOrigin
-                                    contentOrigin = currentFieldOrigin
-                                    dragScroll = 0f
-                                    pointer = latestAnchor - Offset(0f, 1f)
-                                    draggingStart = start
-                                    currentDragActive(true)
-                                },
-                                onDrag = { change, delta ->
-                                    change.consume()
-                                    pointer += delta
-                                    extend()
-                                },
-                                onDragEnd = { draggingStart = null; currentDragActive(false) },
-                                onDragCancel = { draggingStart = null; currentDragActive(false) },
+
+                Popup(
+                    popupPositionProvider = provider,
+                    properties = handlePopupProperties,
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .size(handleBoxDp)
+                            .testTag(if (isStart) "EditorSelectionStart" else "EditorSelectionEnd")
+                            .pointerInput(isStart) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        val sel = currentValue.selection
+                                        val sMin = minOf(sel.start, sel.end)
+                                        val sMax = maxOf(sel.start, sel.end)
+                                        draggingFixedAnchor = if (isStart) sMax else sMin
+                                        contentOrigin = currentFieldOrigin
+                                        dragScroll = 0f
+                                        pointer = anchor + Offset(0f, handleBoxPx / 2f)
+                                        draggingStart = isStart
+                                        currentDragActive(true)
+                                    },
+                                    onDrag = { change, delta ->
+                                        change.consume()
+                                        pointer += delta
+                                        extend()
+                                    },
+                                    onDragEnd = {
+                                        draggingStart = null
+                                        currentDragActive(false)
+                                    },
+                                    onDragCancel = {
+                                        draggingStart = null
+                                        currentDragActive(false)
+                                    },
+                                )
+                            }
+                    ) {
+                        val cx = size.width / 2f
+                        val radius = 10.dp.toPx()
+                        val cy = radius + 2.dp.toPx()
+
+                        val path = Path().apply {
+                            moveTo(cx, 0f)
+                            lineTo(cx + radius, cy)
+                            arcTo(
+                                rect = Rect(cx - radius, cy - radius, cx + radius, cy + radius),
+                                startAngleDegrees = 0f,
+                                sweepAngleDegrees = 180f,
+                                forceMoveTo = false
                             )
-                        }) {
-                        val radius = size.width / 3f
-                        drawCircle(color, radius, Offset(size.width / 2f, radius))
-                        drawRect(color, Offset(size.width / 2f - radius / 2f, 0f),
-                            androidx.compose.ui.geometry.Size(radius / 2f, radius))
+                            lineTo(cx, 0f)
+                            close()
+                        }
+
+                        // Outline for visibility on both dark and light editor themes
+                        drawPath(path, color = Color.White.copy(alpha = 0.85f), style = Stroke(width = 2.dp.toPx()))
+                        drawPath(path, color = color)
                     }
                 }
             }
