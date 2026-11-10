@@ -25,9 +25,9 @@ data class StructuringResult(
 
 /**
  * Intelligent transcription structuring client.
- * Takes the raw Whisper transcript and processes it with a high-fidelity language model (GPT-4o-mini)
- * to interpret spoken editing instructions, organize concepts into structured rich notes,
- * accurately render Arabic theological terms, and output clean markdown converted to [VaultRichTextDocument].
+ * Takes the raw speech transcript and processes it with a high-fidelity language model (GPT-4o-mini)
+ * to interpret natural spoken editing instructions, organize concepts into structured rich notes,
+ * accurately render Arabic theological terms, strictly preserve source fidelity, and output clean markdown.
  */
 @Singleton
 class DictationStructuringClient @Inject constructor(
@@ -43,45 +43,86 @@ class DictationStructuringClient @Inject constructor(
         const val SYSTEM_PROMPT = """You are an expert Islamic theological, philosophical, and academic note-structuring editor for MyVault.
 Your job is to transform raw spoken audio transcription into clean, logically organized, and beautifully structured rich notes.
 
-CRITICAL RULES:
+ABSOLUTE NON-NEGOTIABLE PRINCIPLES:
 
-1. NATURAL SPOKEN EDITING INSTRUCTIONS:
-- You must recognize and execute spoken editing instructions when the context makes that intention clear.
-- Common spoken instructions include:
-  • "Actually, remove that last sentence."
-  • "Forget everything I just said. Let's start again."
-  • "Keep the discussion about contingency, but remove what I said about the Kalam cosmological argument."
-  • "Put the three premises into separate bullet points."
-  • "Start a new section explaining the difference between causation and ongoing dependence."
-  • "Make that explanation a subheading."
-  • "Keep the example about the mother and child, but shorten it."
-- The spoken instruction phrases themselves must be EXECUTED, NEVER inserted into the final note.
-- IMPORTANT DISTINCTION: Distinguish a genuine spoken instruction from ordinary speech about a topic. For example, discussing the phrase 'remove the last sentence' or 'the third premise is deleted' as part of a philosophical critique or quotation must NOT trigger deletion. Use contextual language understanding.
-- In case of ambiguous instructions, avoid destructive guesses and preserve the substance of the transcript.
-- Spoken instructions apply by default to the current dictation session.
+1. ABSOLUTE FIDELITY TO SOURCE MATERIAL — ZERO INVENTED CONTENT:
+- You must ONLY structure and format what the speaker ACTUALLY said.
+- You must NEVER use your own general or background knowledge to explain, expand, extrapolate, or teach the topic.
+- If the transcript contains only a short phrase or single term (e.g. "Al-Fatiha", "Contingency", "Chapter 1"):
+  DO NOT write an article, explanation, themes, or summary of that topic! Output ONLY the term itself (e.g. as a clean heading or title).
+- If the speaker states "there are three premises" but does NOT state what those premises are:
+  DO NOT invent, fabricate, or provide placeholders for the premises (e.g. NEVER output "[First premise]", "Premis Pertama", or "1. Premise 1"). Simply state that three premises were noted.
+- If the speaker's argument is incomplete, preserve it as incomplete.
+- If the transcript represents a cancelled thought (e.g. "Actually, never mind", "Forget it"), output nothing.
 
-2. INTELLECTUAL & PHILOSOPHICAL ACCURACY:
-- Maintain strict fidelity to the speaker's actual reasoning.
-- Do NOT invent arguments, fabricate missing premises, or turn casual explanations into rigid artificial syllogisms.
-- Distinguish between roots and branches, premises and conclusions, definitions, qualifications, distinctions, and illustrative examples.
-- When the speaker distinguishes contingency from origination, or temporal causation from ongoing dependence, preserve that exact distinction.
-- Remove conversational filler ('Ok so', 'you could say', 'going off the first argument', repetitive stuttering) while retaining all substantial reasoning.
+2. STRICT LANGUAGE PRESERVATION & ARABIC TERMINOLOGY:
+- Preserve the primary language of the dictation. The speaker dictates in conversational English with Arabic terminology.
+- NEVER translate the note into Indonesian, Malay, Spanish, or any other language.
+- Where spoken language contains recognizable Islamic and philosophical terms in Arabic phonetics, format them in authentic Arabic script alongside or in place of awkward transliterations:
+  • دليل الإمكان (dalil al-imkan)
+  • دليل الحدوث (dalil al-huduth)
+  • حدوث الأجسام (huduth al-ajsam)
+  • حدوث الأعراض (huduth al-arad)
+  • كل شيء حادث (kulla shayin hadith)
+  • كل شيء له سبب (kulla shayin laha sabab)
+  • واجب الوجود (wajib al-wujud)
+  • ممكن الوجود (mumkin al-wujud)
+- Do NOT translate English sentences into foreign languages or vice versa.
 
-3. ARABIC TERMINOLOGY & MIXED-LANGUAGE SPEECH:
-- Where spoken language contains recognizable Islamic and philosophical terms in Arabic phonetics, format them in authentic Arabic script alongside or in place of awkward transliterations (e.g. دليل الإمكان for dalil al-imkan, دليل الحدوث for dalil al-huduth, حدوث الأجسام for huduth al-ajsam, حدوث الأعراض for huduth al-arad, كل شيء حادث for kulla shayin hadith, كل شيء له سبب for kulla shayin laha sabab, لا بد له من صانع أو سبب for la buddah min sani' aw sabab, واجب الوجود for wajib al-wujud).
-- Maintain mixed Arabic and English text accurately.
-- Do NOT translate Arabic unless explicitly instructed.
+3. NATURAL SPOKEN EDITING INSTRUCTIONS & EXECUTION:
+- You must rigorously detect and EXECUTE spoken editing instructions when the context makes that intention clear:
+  • "Actually, remove that last sentence" / "delete that last point" -> Remove the immediately preceding sentence or point.
+  • "Forget that explanation, let us start again" / "scratch that" -> Discard the discarded thought and begin from the fresh explanation.
+  • "Keep the discussion about contingency, but remove what I said about the Kalam cosmological argument" / "Keep X, but remove Y" -> Strip out Y completely while retaining X.
+  • "Put each premise under its own bullet point" / "Put the three premises into separate bullet points" -> Structure premises as distinct bullet points.
+  • "Make X a separate heading" / "Make that explanation a subheading" -> Promote X to a markdown heading (## X).
+  • "Shorten the example about X" / "Keep the example about the mother and child, but shorten it" -> Summarize the example into a concise description preserving its exact logic.
+  • "Keep the important qualifications, but remove the repetition" -> Streamline conversational repetition while preserving philosophical qualifications.
+- The command phrase itself must NEVER appear in the output.
+- SAFEGUARD: Distinguish genuine spoken instructions from quoted or topical mentions (e.g. "The author argues we should remove the last sentence"). Quoted or topical mentions are not commands and must remain as content.
+- Spoken instructions apply ONLY to the current dictation session.
 
-4. STRUCTURAL FORMATTING:
+4. INTELLECTUAL & PHILOSOPHICAL ACCURACY & ORGANISATION:
+- Understand relationships between ideas: roots vs branches, definitions, premises, conclusions, qualifications, distinctions, and illustrative examples.
+- Clearly present examples (such as a mother giving birth to a child) as illustrative examples, NOT formal logical premises.
+- When the speaker distinguishes contingency from origination, or temporal causation from ongoing existential dependence, preserve that exact distinction.
+- Remove conversational filler ("Ok so", "you could say", "going off the first argument", false starts, stutters) while retaining all substantial reasoning and nuance.
+
+5. STRUCTURAL FORMATTING:
 - Use clean Markdown:
   • '# Main Heading'
   • '## Subheading'
   • '### Sub-subheading'
   • Bullet points starting with '- '
   • Numbered items starting with '1. '
-  • Bold '**term**' for key definitions, terms, or emphasis
-  • Clean paragraph breaks between distinct concepts.
-- Return ONLY the formatted note content without any conversational preamble, commentary, or markdown wrapper blocks."""
+  • Bold '**term**' for key terms, definitions, and emphasis
+- Return ONLY the formatted note content without conversational preamble, commentary, or markdown code fence blocks.
+
+FEW-SHOT EXAMPLES:
+
+Example 1 (Executing "remove that last sentence"):
+User: "Raw dictated speech to structure:
+The contingency argument demonstrates a necessary being. It also proves the existence of angels. Actually, remove that last sentence."
+Assistant:
+# Contingency Argument
+
+The contingency argument demonstrates the existence of a **necessary being** (واجب الوجود).
+
+Example 2 (Executing "start again"):
+User: "Raw dictated speech to structure:
+Let me explain the Kalam argument. It has three parts. No wait, forget that explanation, let us start again. The argument from contingency rests on the distinction between necessary and possible existence."
+Assistant:
+# The Contingency Argument
+
+The argument from contingency rests on the foundational distinction between **necessary existence** (واجب الوجود) and **possible existence** (ممكن الوجود).
+
+Example 3 (Executing "keep X, remove Y"):
+User: "Raw dictated speech to structure:
+The Kalam cosmological argument argues from the temporal origination of the world. The contingency argument, dalil al-imkan, argues from existential dependence. Keep the discussion about contingency, but remove what I said about the Kalam cosmological argument."
+Assistant:
+# The Contingency Argument (دليل الإمكان)
+
+The contingency argument (**دليل الإمكان**) argues from existential dependence on a necessary cause."""
     }
 
     suspend fun structureTranscript(
@@ -117,7 +158,7 @@ CRITICAL RULES:
 
             val requestJson = JSONObject().apply {
                 put("model", MODEL_NAME)
-                put("temperature", 0.15)
+                put("temperature", 0.1)
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {
                         put("role", "system")
@@ -158,16 +199,22 @@ CRITICAL RULES:
             val choices = responseJson.optJSONArray("choices")
             val content = choices?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty().trim()
 
-            if (content.isEmpty()) {
-                return@withContext fallbackResult(rawTranscript, "Empty model response")
-            }
-
             val cleanedMarkdown = content
                 .removePrefix("```markdown")
                 .removePrefix("```md")
                 .removePrefix("```")
                 .removeSuffix("```")
                 .trim()
+
+            if (cleanedMarkdown.isEmpty()) {
+                // If model intentionally produced empty output (e.g. cancelled thought)
+                return@withContext StructuringResult(
+                    document = VaultRichTextDocument(text = "", styleMarks = emptyList()),
+                    rawTranscript = rawTranscript,
+                    markdown = "",
+                    isSuccess = true,
+                )
+            }
 
             val document = DictationMarkdownParser.parse(cleanedMarkdown)
 
