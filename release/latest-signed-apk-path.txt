@@ -1,1 +1,1 @@
-release/MyVault-v0.2.5-StructuredAndLiveDictation-signed.apk
+release/MyVault-v0.2.6-CorrectedDictation-signed.apk
