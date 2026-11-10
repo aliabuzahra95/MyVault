@@ -450,7 +450,7 @@ class DictationCoordinator(
     private fun requestAudioFocus() {
         val am = audioManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -458,9 +458,8 @@ class DictationCoordinator(
                         .build()
                 )
                 .setOnAudioFocusChangeListener { focusChange ->
-                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
-                        focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                    ) {
+                    // Only abort on permanent audio focus loss (e.g. incoming phone call)
+                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
                         cancelDictation()
                     }
                 }
@@ -471,14 +470,12 @@ class DictationCoordinator(
             @Suppress("DEPRECATION")
             am.requestAudioFocus(
                 { focusChange ->
-                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
-                        focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                    ) {
+                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
                         cancelDictation()
                     }
                 },
                 AudioManager.STREAM_VOICE_CALL,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
             )
         }
     }
