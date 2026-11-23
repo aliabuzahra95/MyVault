@@ -10,10 +10,13 @@ import com.myvault.app.data.local.dao.FolderDao
 import com.myvault.app.data.local.dao.NoteDao
 import com.myvault.app.data.local.dao.PdfAnnotationDao
 import com.myvault.app.data.local.entity.AttachmentEntity
+import com.myvault.app.data.local.entity.FOLDER_MODE_LIBRARY
 import com.myvault.app.data.local.entity.FOLDER_MODE_STUDY
 import com.myvault.app.ui.model.AttachmentSample
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
@@ -232,12 +235,63 @@ class AttachmentRepository @Inject constructor(
         val attachment = attachmentDao.getByIdIncludingDeleted(attachmentId)
             ?: error("File could not be found in MyVault.")
         check(attachment.deletedAt == null) { "File is no longer available." }
-        val source = File(attachment.localPath)
-        check(source.exists() && source.isFile) { "Stored file is missing. It may need to be restored from backup." }
-
+        val source = attachment.exportSource()
         context.contentResolver.openOutputStream(destination)?.use { output ->
             source.inputStream().use { input -> input.copyTo(output) }
         } ?: error("Unable to open the selected save location.")
+    }
+
+    suspend fun stageSelectedFiles(ids: List<String>, mode: String): StagedExport = withBinaryWrite {
+        val files = database.withTransaction { checkedLibrarySelection(ids, mode) }
+        val operation = coroutineContext
+        stageSelectionExport(context.cacheDir, "MyVault-Library-Export.zip", files.map { attachment ->
+            val source = attachment.exportSource()
+            ExportEntry(attachment.fileName, attachment.mimeType.ifBlank { "application/octet-stream" }) { output ->
+                operation.ensureActive()
+                source.inputStream().use { it.copyTo(output) }
+            }
+        })
+    }
+
+    private fun AttachmentEntity.exportSource(): File {
+        val source = File(localPath)
+        check(source.isFile) { "A stored file is missing. It may need to be restored from backup." }
+        return source
+    }
+
+    private suspend fun checkedLibrarySelection(ids: List<String>, mode: String): List<AttachmentEntity> {
+        require(ids.isNotEmpty())
+        val folders = folderDao.getAll()
+        return ids.distinct().map { id ->
+            val attachment = attachmentDao.getByIdIncludingDeleted(id)
+            check(attachment != null && attachment.deletedAt == null &&
+                (attachment.libraryFolderId?.let { folders.isActiveFolderInMode(it, mode) }
+                    ?: (mode == FOLDER_MODE_LIBRARY && attachment.noteId.isBlank()))
+            ) { "A selected file is no longer available in this Library." }
+            attachment
+        }
+    }
+
+    suspend fun moveSelectedFiles(ids: List<String>, mode: String, folderId: String?) = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val files = checkedLibrarySelection(ids, mode)
+            check(
+                if (folderId == null) {
+                    mode == FOLDER_MODE_LIBRARY && files.all { it.noteId.isBlank() }
+                } else {
+                    folderDao.getAll().isActiveFolderInMode(folderId, mode)
+                },
+            ) { "Choose an available Library folder. Files attached to notes need a folder." }
+            files.forEach { moveLibraryAttachmentInTransaction(it.id, it.libraryFolderId, folderId) }
+        }
+    }
+
+    suspend fun deleteSelectedFiles(ids: List<String>, mode: String) = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val files = checkedLibrarySelection(ids, mode)
+            val now = System.currentTimeMillis()
+            files.forEach { attachmentDao.updateDeletedAt(it.id, now) }
+        }
     }
 
     suspend fun importLibraryDocuments(folderId: String?, uris: List<Uri>): LibraryImportResult = withBinaryWrite {
@@ -272,14 +326,18 @@ class AttachmentRepository @Inject constructor(
     suspend fun moveLibraryAttachment(attachmentId: String, folderId: String?) = withContext(Dispatchers.IO) {
         database.withTransaction {
             val oldFolderId = attachmentDao.getByIdIncludingDeleted(attachmentId)?.libraryFolderId
-            if (oldFolderId == folderId) return@withTransaction
-            val order = nextLibraryOrder(folderId)
-            attachmentDao.updateLibraryFolder(attachmentId, folderId)
-            attachmentDao.updateManualOrder(attachmentId, order)
-            val now = System.currentTimeMillis()
-            pdfAnnotationDao.updateSourceFolderForAttachment(attachmentId, folderId, now)
-            pdfAnnotationDao.updateDisplayFolderForAttachmentIfMatching(attachmentId, oldFolderId, folderId, now)
+            moveLibraryAttachmentInTransaction(attachmentId, oldFolderId, folderId)
         }
+    }
+
+    private suspend fun moveLibraryAttachmentInTransaction(attachmentId: String, oldFolderId: String?, folderId: String?) {
+        if (oldFolderId == folderId) return
+        val order = nextLibraryOrder(folderId)
+        attachmentDao.updateLibraryFolder(attachmentId, folderId)
+        attachmentDao.updateManualOrder(attachmentId, order)
+        val now = System.currentTimeMillis()
+        pdfAnnotationDao.updateSourceFolderForAttachment(attachmentId, folderId, now)
+        pdfAnnotationDao.updateDisplayFolderForAttachmentIfMatching(attachmentId, oldFolderId, folderId, now)
     }
 
     suspend fun setPinned(attachmentId: String, pinned: Boolean) = withContext(Dispatchers.IO) {

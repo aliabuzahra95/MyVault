@@ -156,7 +156,9 @@ import com.myvault.app.ui.viewmodel.AttachmentViewerViewModel
 import com.myvault.app.ui.viewmodel.CoursesViewModel
 import com.myvault.app.ui.viewmodel.CoursesUiState
 import com.myvault.app.ui.viewmodel.DashboardActivityViewModel
+import com.myvault.app.ui.viewmodel.BulkManagementViewModel
 import com.myvault.app.ui.viewmodel.FolderViewModel
+import com.myvault.app.data.local.entity.FOLDER_MODE_LIBRARY
 import com.myvault.app.ui.viewmodel.HomeViewModel
 import com.myvault.app.ui.viewmodel.HomeUiState
 import com.myvault.app.ui.viewmodel.LibraryViewModel
@@ -321,6 +323,7 @@ fun VaultNavHost(
     val driveRestoreState by shellViewModel.driveRestoreState.collectAsStateWithLifecycle()
     var previousBackupActive by remember { mutableStateOf(false) }
     val homeViewModel: HomeViewModel = hiltViewModel()
+    val bulkManagement: BulkManagementViewModel = hiltViewModel()
     val studyState by homeViewModel.uiState.collectAsStateWithLifecycle()
     val personalState by homeViewModel.personalUiState.collectAsStateWithLifecycle()
     val notebookState by homeViewModel.notebookUiState.collectAsStateWithLifecycle()
@@ -586,10 +589,14 @@ fun VaultNavHost(
 
     fun switchWorkspace(label: String) {
         val workspace = label.workspaceValue()
+        if (workspace == preferences.workspace) return
         if (workspace == WORKSPACE_PERSONAL) {
             selectedPersonalRootMode = VaultRootMode.Personal.name
         }
         shellViewModel.setWorkspace(workspace)
+        if (currentRoute != VaultDestination.Knowledge.route) {
+            navController.navigateToVaultRoot(VaultDestination.Knowledge.route)
+        }
     }
 
     LaunchedEffect(pendingOpenNoteId, pendingOpenNoteCourseId, pendingOpenNoteQuickFocus) {
@@ -637,7 +644,6 @@ fun VaultNavHost(
             profile = drawerIdentity.takeIf { it.accountKey == drawerAccountKey(preferences.googleDriveAccountEmail) }
                 ?: resolveDrawerIdentity(preferences.googleDriveAccountEmail, emptyMap(), null),
             onDrawerOpened = shellViewModel::refreshDrawerProfile,
-            onSaveDisplayName = shellViewModel::setDrawerDisplayName,
             onWorkspaceSelected = ::switchWorkspace,
             items = shellNavigationItems,
             selectedIndex = if (currentRoute == VaultDestination.Reflections.route) -1 else selectedRootIndex,
@@ -951,6 +957,9 @@ fun VaultNavHost(
                 muslimNotebookContent = {
                     HomeScreen(
                         uiState = notebookState,
+                        bulkManagement = bulkManagement,
+                        bulkSelectionActive = currentRoute == VaultDestination.Knowledge.route &&
+                            selectedRootModeName == VaultRootMode.MuslimNotebook.name,
                         onStudySortModeChange = homeViewModel::setStudySortMode,
                         onStudyReorder = homeViewModel::reorderStudySiblings,
                         onCorpusSearchActiveChange = { corpusSearchActive = it },
@@ -1059,6 +1068,9 @@ fun VaultNavHost(
                 studyContent = {
                     HomeScreen(
                         uiState = studyState,
+                        bulkManagement = bulkManagement,
+                        bulkSelectionActive = currentRoute == VaultDestination.Knowledge.route &&
+                            selectedRootModeName == VaultRootMode.Study.name,
                         onStudySortModeChange = homeViewModel::setStudySortMode,
                         onStudyReorder = homeViewModel::reorderStudySiblings,
                         onCorpusSearchActiveChange = { corpusSearchActive = it },
@@ -1238,6 +1250,10 @@ fun VaultNavHost(
                 libraryContent = {
                     LibraryScreen(
                         uiState = libraryState,
+                        bulkManagement = bulkManagement,
+                        libraryMode = FOLDER_MODE_LIBRARY,
+                        bulkSelectionActive = currentRoute == VaultDestination.Knowledge.route &&
+                            selectedRootModeName == VaultRootMode.Library.name,
                         onCorpusSearchActiveChange = { corpusSearchActive = it },
                         workspaceTitle = preferences.workspace.workspaceLabel(),
                         workspaceOptions = WorkspaceLabels,
@@ -1416,6 +1432,10 @@ fun VaultNavHost(
                 personalLibraryContent = {
                     LibraryScreen(
                         uiState = libraryState,
+                        bulkManagement = bulkManagement,
+                        libraryMode = FOLDER_MODE_PERSONAL_LIBRARY,
+                        bulkSelectionActive = currentRoute == VaultDestination.Knowledge.route &&
+                            selectedRootModeName == VaultRootMode.Library.name,
                         onCorpusSearchActiveChange = { corpusSearchActive = it },
                         workspaceTitle = preferences.workspace.workspaceLabel(),
                         workspaceOptions = WorkspaceLabels,
@@ -1571,6 +1591,9 @@ fun VaultNavHost(
             val libraryMode = it.arguments?.getString("libraryMode") ?: "library"
             LibraryFolderScreen(
                 uiState = uiState,
+                bulkManagement = bulkManagement,
+                libraryMode = libraryMode,
+                bulkSelectionActive = currentRoute == VaultDestination.LibraryFolder.route,
                 onBackClick = { navController.popBackStack() },
                 onFolderClick = { folderId ->
                     navController.navigate(VaultDestination.LibraryFolder.route(folderId, libraryMode))
@@ -1644,6 +1667,7 @@ fun VaultNavHost(
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             FolderViewScreen(
                 uiState = uiState,
+                bulkManagement = bulkManagement,
                 onBackClick = { navController.popBackStack() },
                 onSearchClick = { navController.navigate(VaultDestination.Search.route) },
                 onNoteClick = { noteId ->

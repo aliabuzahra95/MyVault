@@ -1,6 +1,9 @@
 package com.myvault.app.ui.screens
 
 import android.net.Uri
+import com.myvault.app.ui.components.BulkSelectionActions
+import com.myvault.app.ui.viewmodel.BulkManagementViewModel
+import com.myvault.app.data.local.entity.FOLDER_MODE_LIBRARY
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -142,6 +145,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.CheckCircle
 import com.myvault.app.ui.viewmodel.LibraryUiState
 import com.myvault.app.ui.viewmodel.LibraryViewMode
 
@@ -185,6 +189,9 @@ fun LibraryScreen(
     onSetFilePinned: (fileId: String, pinned: Boolean) -> Unit,
     onDeleteFile: (fileId: String) -> Unit,
     onExportFile: (fileId: String, destination: Uri) -> Unit,
+    bulkManagement: BulkManagementViewModel? = null,
+    libraryMode: String = FOLDER_MODE_LIBRARY,
+    bulkSelectionActive: Boolean = true,
     onAddAttachmentTag: (String, String) -> Unit,
     onRemoveAttachmentTag: (String, String) -> Unit,
     onAddAnnotationTag: (String, String) -> Unit,
@@ -242,6 +249,9 @@ fun LibraryScreen(
         onSetFilePinned = onSetFilePinned,
         onDeleteFile = onDeleteFile,
         onExportFile = onExportFile,
+        bulkManagement = bulkManagement,
+        libraryMode = libraryMode,
+        bulkSelectionActive = bulkSelectionActive,
         onAddAttachmentTag = onAddAttachmentTag,
         onRemoveAttachmentTag = onRemoveAttachmentTag,
         onAddAnnotationTag = onAddAnnotationTag,
@@ -296,6 +306,9 @@ fun LibraryFolderScreen(
     onSetFilePinned: (fileId: String, pinned: Boolean) -> Unit,
     onDeleteFile: (fileId: String) -> Unit,
     onExportFile: (fileId: String, destination: Uri) -> Unit,
+    bulkManagement: BulkManagementViewModel? = null,
+    libraryMode: String = FOLDER_MODE_LIBRARY,
+    bulkSelectionActive: Boolean = true,
     onAddAttachmentTag: (String, String) -> Unit,
     onRemoveAttachmentTag: (String, String) -> Unit,
     onAddAnnotationTag: (String, String) -> Unit,
@@ -345,6 +358,9 @@ fun LibraryFolderScreen(
         onSetFilePinned = onSetFilePinned,
         onDeleteFile = onDeleteFile,
         onExportFile = onExportFile,
+        bulkManagement = bulkManagement,
+        libraryMode = libraryMode,
+        bulkSelectionActive = bulkSelectionActive,
         onAddAttachmentTag = onAddAttachmentTag,
         onRemoveAttachmentTag = onRemoveAttachmentTag,
         onAddAnnotationTag = onAddAnnotationTag,
@@ -400,6 +416,9 @@ private fun LibraryArchiveScreen(
     onSetFilePinned: (fileId: String, pinned: Boolean) -> Unit,
     onDeleteFile: (fileId: String) -> Unit,
     onExportFile: (fileId: String, destination: Uri) -> Unit,
+    bulkManagement: BulkManagementViewModel? = null,
+    libraryMode: String = FOLDER_MODE_LIBRARY,
+    bulkSelectionActive: Boolean = true,
     onAddAttachmentTag: (String, String) -> Unit,
     onRemoveAttachmentTag: (String, String) -> Unit,
     onAddAnnotationTag: (String, String) -> Unit,
@@ -480,6 +499,30 @@ private fun LibraryArchiveScreen(
     val allFiles = remember(uiState.folders, uiState.files) {
         (uiState.files + allFolders.flatMap { it.files }).distinctBy { it.id }
     }
+    var selectedFileIds by remember(currentFolderId, libraryMode) { mutableStateOf(emptySet<String>()) }
+    val selectedFiles = allFiles.filter { it.id in selectedFileIds }
+    val selectionMode = selectedFiles.isNotEmpty() && bulkSelectionActive
+    fun clearFileSelection() {
+        selectedFileIds = emptySet()
+    }
+    fun toggleFileSelection(id: String) {
+        selectedFileIds = if (id in selectedFileIds) selectedFileIds - id else selectedFileIds + id
+    }
+    fun openOrSelectFile(id: String) {
+        if (selectionMode) toggleFileSelection(id) else onAttachmentClick(id)
+    }
+    fun showFileActions(file: LibraryFileItem) {
+        if (selectionMode) {
+            toggleFileSelection(file.id)
+        } else {
+            selectedFile = file
+            fileActionDialogOpen = true
+        }
+    }
+    LaunchedEffect(bulkSelectionActive) {
+        if (!bulkSelectionActive) clearFileSelection()
+    }
+    BackHandler(enabled = selectionMode, onBack = ::clearFileSelection)
     val query = librarySearchQuery.trim()
     val orderTree = remember(uiState.folders, uiState.files, uiState.organisation, organizeMode) {
         libraryOrderTree(uiState.folders, uiState.files, if (organizeMode) StudySortMode.Manual else uiState.organisation.sortMode, uiState.organisation.openedAt)
@@ -539,13 +582,8 @@ private fun LibraryArchiveScreen(
                         items = uiState.pinnedFiles.take(3).map { file ->
                             CorpusPinnedItem(file.id, file.name, allFolders.parentFolderName(file.id))
                         },
-                        onClick = onAttachmentClick,
-                        onLongPress = { id ->
-                            allFiles.firstOrNull { it.id == id }?.let {
-                                selectedFile = it
-                                fileActionDialogOpen = true
-                            }
-                        },
+                        onClick = ::openOrSelectFile,
+                        onLongPress = { id -> allFiles.firstOrNull { it.id == id }?.let(::showFileActions) },
                         modifier = Modifier.padding(bottom = 10.dp),
                     )
                 }
@@ -571,7 +609,10 @@ private fun LibraryArchiveScreen(
                                     colorKey = folderItem.colorKey,
                                     count = folderItem.count,
                                     expanded = false,
-                                    onToggle = { onFolderClick(folderItem.id) },
+                                    onToggle = {
+                                        clearFileSelection()
+                                        onFolderClick(folderItem.id)
+                                    },
                                     onLongPress = {
                                         selectedFolder = folderItem
                                         actionDialogOpen = true
@@ -586,11 +627,10 @@ private fun LibraryArchiveScreen(
                                 LibraryCorpusFileRow(
                                     file = file,
                                     showFullFileTitles = showFullFileTitles,
-                                    onAttachmentClick = onAttachmentClick,
-                                    onLongPress = {
-                                        selectedFile = file
-                                        fileActionDialogOpen = true
-                                    },
+                                    onAttachmentClick = ::openOrSelectFile,
+                                    onLongPress = { showFileActions(file) },
+                                    selectionMode = selectionMode,
+                                    selected = file.id in selectedFileIds,
                                 )
                             }
                         }
@@ -604,12 +644,29 @@ private fun LibraryArchiveScreen(
                 item(key = "corpus_library_tree") {
                     LibraryOrderedTree(orderTree, uiState.expandedFolderIds, allFiles.associateBy { it.id }, showFullFileTitles,
                         onFolderExpandedChange, { id -> selectedFolder = allFolders.firstOrNull { it.id == id }; actionDialogOpen = true },
-                        onAttachmentClick, { file -> selectedFile = file; fileActionDialogOpen = true })
+                        ::openOrSelectFile, ::showFileActions, selectionMode, selectedFileIds)
                 }
             }
         }
 
-        if (!organizeMode) CorpusFab(
+        if (bulkManagement != null) {
+            val moveTargets = remember(uiState.allFolders) {
+                listOf(null to "Library root") + uiState.allFolders.flatMap { it.movePaths() }
+            }
+            BulkSelectionActions(
+                selectedIds = if (selectionMode) selectedFiles.map { it.id } else emptyList(),
+                moveTargets = moveTargets,
+                notes = false,
+                onMove = { ids, target -> bulkManagement.moveFiles(ids, libraryMode, target) },
+                onDelete = { ids -> bulkManagement.deleteFiles(ids, libraryMode) },
+                onExport = { ids, _ -> bulkManagement.exportFiles(ids, libraryMode) },
+                onDone = ::clearFileSelection,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(
+                    start = 14.dp, end = 14.dp, bottom = fabBottomPadding.coerceAtLeast(18.dp),
+                ),
+            )
+        }
+        if (!organizeMode && !selectionMode) CorpusFab(
             onClick = { rootCreateMenuOpen = true },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -857,6 +914,12 @@ private fun LibraryArchiveScreen(
         LibraryActionDialog(
             title = file?.name.orEmpty(),
             actions = listOfNotNull(
+                if (bulkManagement != null && file != null) {
+                    LibraryAction("Select multiple", Icons.Rounded.CheckCircle) {
+                        selectedFileIds = setOf(file.id)
+                        fileActionDialogOpen = false
+                    }
+                } else null,
                 LibraryAction("Rename", Icons.Rounded.Edit) {
                     fileActionDialogOpen = false
                     fileName = file?.name.orEmpty()
@@ -1717,6 +1780,8 @@ private fun LibraryCorpusFileRow(
     onLongPress: () -> Unit,
     depth: Int = 0,
     modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
 ) {
     CorpusLeafRow(
         modifier = modifier,
@@ -1728,6 +1793,8 @@ private fun LibraryCorpusFileRow(
         showFullTitle = showFullFileTitles,
         supportingText = file.pdfActivityMetadata(),
         depth = depth,
+        selectionMode = selectionMode,
+        selected = selected,
     )
 }
 
@@ -1735,7 +1802,8 @@ private fun LibraryCorpusFileRow(
 private fun LibraryOrderedTree(
     items: List<VaultTreeItem>, expandedIds: Set<String>, files: Map<String, LibraryFileItem>, fullTitles: Boolean,
     onExpand: (String, Boolean) -> Unit, onFolderLongPress: (String) -> Unit,
-    onFileClick: (String) -> Unit, onFileLongPress: (LibraryFileItem) -> Unit, depth: Int = 0,
+    onFileClick: (String) -> Unit, onFileLongPress: (LibraryFileItem) -> Unit,
+    selectionMode: Boolean, selectedIds: Set<String>, depth: Int = 0,
 ) {
     Column {
         items.forEach { item ->
@@ -1746,14 +1814,22 @@ private fun LibraryOrderedTree(
                         onToggle = { onExpand(item.id, !expanded) }, onLongPress = { onFolderLongPress(item.id) },
                         depth = depth, colorKey = item.colorKey)
                     CorpusExpandedChildren(expanded) {
-                        LibraryOrderedTree(item.children, expandedIds, files, fullTitles, onExpand, onFolderLongPress, onFileClick, onFileLongPress, depth + 1)
+                        LibraryOrderedTree(item.children, expandedIds, files, fullTitles, onExpand, onFolderLongPress, onFileClick, onFileLongPress, selectionMode, selectedIds, depth + 1)
                     }
                 } else files[item.id]?.let { file ->
-                    LibraryCorpusFileRow(file, fullTitles, onFileClick, { onFileLongPress(file) }, depth)
+                    LibraryCorpusFileRow(
+                        file, fullTitles, onFileClick, { onFileLongPress(file) }, depth,
+                        selectionMode = selectionMode, selected = file.id in selectedIds,
+                    )
                 }
             }
         }
     }
+}
+
+private fun LibraryFolderItem.movePaths(parentPath: String = ""): List<Pair<String, String>> {
+    val path = if (parentPath.isEmpty()) name else "$parentPath / $name"
+    return listOf(id to path) + children.flatMap { it.movePaths(path) }
 }
 
 private fun LibraryFileItem.pdfActivityMetadata(): String? {

@@ -12,17 +12,16 @@ class StudyBulkNoteMoveContractTest {
         .first { Files.exists(it.resolve("app/src/main/java/com/myvault/app/ui/screens/HomeScreen.kt")) }
 
     @Test
-    fun `study tree note popup offers multi select and bulk move reuses note move callback`() {
+    fun `study tree note popup offers multi select and opens shared bulk actions`() {
         val home = source("ui/screens/HomeScreen.kt")
 
         assertTrue(home.contains("fun beginNoteSelection(note: VaultTreeItem)"))
-        assertTrue(home.contains("moveOnlySelectionMode = true"))
+        assertTrue(home.contains("noteOnlySelectionMode = true"))
         assertTrue(home.contains("onClick = { if (selectionMode) onToggleNoteSelection(item) else onOpenNote(item.id) }"))
         assertTrue(home.contains("onLongPress = { onMore(item) }"))
         assertTrue(home.contains("PremiumAction(\"Select multiple\", Icons.Rounded.CheckCircle) { beginNoteSelection(note) }"))
-        assertTrue(home.contains("title = \"Move ${'$'}{selectedNotes.size} note${'$'}{if (selectedNotes.size == 1) \"\" else \"s\"}\""))
-        assertTrue(home.contains("selectedNotes.forEach { onMoveNoteClick(it.id, targetId) }"))
-        assertTrue(home.contains("BackHandler(enabled = manageSelectionMode)"))
+        assertTrue(home.contains("bulkManagement.moveNotes(ids, currentFolderMode, folder)"))
+        assertTrue(home.contains("BackHandler(enabled = manageSelectionMode && bulkSelectionActive)"))
         assertTrue(home.contains("if (selectedItemIds.isEmpty()) clearSelectionMode()"))
     }
 
@@ -38,7 +37,7 @@ class StudyBulkNoteMoveContractTest {
         assertTrue(folder.contains("noteActionsOpen = true"))
         assertTrue(folder.contains("selectionMode = noteSelectionMode"))
         assertTrue(folder.contains("selectable = { it.type == VaultTreeItemType.Note }"))
-        assertTrue(folder.contains("selectedNotes.forEach { onMoveNoteClick(it.id, folderId) }"))
+        assertTrue(folder.contains("bulkManagement.moveNotes(ids, folderMode, target)"))
     }
 
     private fun source(relativePath: String): String =

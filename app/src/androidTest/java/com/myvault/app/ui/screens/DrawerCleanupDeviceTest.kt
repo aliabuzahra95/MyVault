@@ -3,7 +3,6 @@ package com.myvault.app.ui.screens
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
-import android.os.Bundle
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
@@ -49,12 +48,6 @@ class DrawerCleanupDeviceTest {
         SystemClock.sleep(600)
     }
     private fun open() = tap(description("Open navigation"))
-    private fun setText(value: String) {
-        assertTrue(awaitNode { it.isEditable }.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-        }))
-        SystemClock.sleep(300)
-    }
     private fun screenshot(name: String) {
         SystemClock.sleep(500)
         val directory = File(instrumentation.targetContext.getExternalFilesDir(null), "drawer-cleanup").apply { mkdirs() }
@@ -68,6 +61,7 @@ class DrawerCleanupDeviceTest {
     }
     private class Fixture {
         var mode by mutableStateOf(VaultThemeMode.Light)
+        var workspace by mutableStateOf("Islamic Corpus")
         var identity by mutableStateOf(DrawerIdentity(displayName = "Ali AH"))
         var route by mutableStateOf("Dashboard fixture")
         var expanded by mutableStateOf(emptySet<String>())
@@ -77,16 +71,13 @@ class DrawerCleanupDeviceTest {
         private val nested = VaultMobileWebExplorerNode("nested", "Nested folder", VaultMobileWebExplorerNodeType.Folder, children = listOf(revision))
         private val folder = VaultMobileWebExplorerNode("folder", "Aqeedah", VaultMobileWebExplorerNodeType.Folder, canAdd = true, children = listOf(nested))
         @Composable fun Content() = VaultTheme(mode) {
-            VaultMobileWebShell(workspaceLabel = "Islamic Corpus", workspaceKey = "Islamic Corpus", accountEmail = "",
-                onWorkspaceSelected = { route = it }, items = labels.map { VaultMobileWebNavigationItem(it, Icons.Outlined.Folder) },
+            VaultMobileWebShell(workspaceLabel = workspace, workspaceKey = workspace, accountEmail = "",
+                onWorkspaceSelected = { workspace = it }, items = labels.map { VaultMobileWebNavigationItem(it, Icons.Outlined.Folder) },
                 selectedIndex = -1, onItemSelected = { route = labels[it] }, onDashboardSelected = { route = "Dashboard fixture" },
                 onSearchSelected = { route = "Global Search fixture" }, onAttachmentsSelected = { route = "Attachments fixture" },
                 onFavouritesSelected = { route = "Favourites fixture" }, onSettingsSelected = { route = "Settings fixture" },
                 onBackupSelected = { backupTaps++; route = "Backup callback fixture" }, onThemeSelected = { mode = VaultThemeMode.Dark },
-                profile = identity, onSaveDisplayName = { key, name, complete ->
-                    assertEquals(identity.accountKey, key)
-                    identity = identity.copy(displayName = normalizedDrawerName(name).ifBlank { "MyVault" }); complete(true)
-                }, onReflectionsSelected = { route = "Reflections fixture" },
+                profile = identity, onReflectionsSelected = { route = "Reflections fixture" },
                 explorerSections = listOf(VaultMobileWebExplorerSection(1, listOf(folder), canAdd = true)),
                 persistedExpandedExplorerKeys = expanded, onPersistExpandedExplorerKeys = { expanded = it },
                 onExplorerNodeSelected = { _, node -> route = node.label },
@@ -114,10 +105,7 @@ class DrawerCleanupDeviceTest {
         screenshot("01-light")
         scenario.onActivity { state.mode = VaultThemeMode.Dark }; screenshot("02-dark")
         scenario.onActivity { state.mode = VaultThemeMode.Oled }; screenshot("03-oled")
-        tap(description("Edit MyVault display name")); screenshot("04-display-name")
-        setText("  علي AH  "); tap(text("Save")); text("علي AH")
-        screenshot("05-arabic-name")
-        tap(description("Global Search")); text("Global Search fixture"); open(); text("علي AH")
+        tap(description("Global Search")); text("Global Search fixture"); open(); text("Ali AH")
         scenario.onActivity { state.identity = state.identity.copy(displayName = "A very long custom account name for Islamic study and notes") }
         SystemClock.sleep(500)
         val search = bounds(description("Global Search"))
@@ -128,7 +116,12 @@ class DrawerCleanupDeviceTest {
         tap(text("Settings")); text("Settings fixture"); open()
         tap(description("Change theme")); assertEquals(VaultThemeMode.Dark, state.mode); open()
         tap(description("Back up to Google Drive")); assertEquals(1, state.backupTaps); text("Backup callback fixture"); open()
-        tap(description("Change workspace")); text("Switch workspace"); tap(text("Personal")); text("Personal")
+        tap(text(state.identity.displayName))
+        assertEquals("Personal", state.workspace)
+        open(); tap(text("PERSONAL"))
+        assertEquals("Islamic Corpus", state.workspace)
+        assertFalse(nodes().any { it.text?.toString() in listOf("Display name", "Switch workspace") })
+
     }
 
     @Test fun folderTitleChevronAndPlusStayIndependentAcrossNavigation() = fixture { _, state ->

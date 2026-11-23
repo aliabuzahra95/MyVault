@@ -1,5 +1,8 @@
 package com.myvault.app.ui.screens
 
+import com.myvault.app.ui.components.BulkSelectionActions
+import com.myvault.app.ui.viewmodel.BulkManagementViewModel
+import com.myvault.app.data.local.entity.FOLDER_MODE_NOTEBOOK
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -117,6 +120,7 @@ fun FolderViewScreen(
     topContent: (@Composable () -> Unit)? = null,
     bottomContent: (@Composable () -> Unit)? = null,
     coursePresentation: Boolean = false,
+    bulkManagement: BulkManagementViewModel? = null,
     fabBottomPadding: Dp = FloatingActionStackDefaults.fabBottomPadding,
 ) {
     val dashboardFolderPinAvailable = uiState.folder?.mode in setOf(FOLDER_MODE_STUDY, FOLDER_MODE_PERSONAL)
@@ -150,12 +154,14 @@ fun FolderViewScreen(
     var deleteNoteDialogOpen by remember { mutableStateOf(false) }
     var noteTitleDraft by remember { mutableStateOf("") }
     var moveSelectedNotesOpen by remember { mutableStateOf(false) }
-    val selectedNoteIds = remember { mutableStateMapOf<String, Boolean>() }
+    val selectedNoteIds = remember(uiState.folder?.id) { mutableStateMapOf<String, Boolean>() }
     val selectedNotes = remember(uiState.contents, selectedNoteIds.keys.toList()) {
         uiState.contents.selectedNoteItems(selectedNoteIds)
     }
     val noteSelectionMode = selectedNotes.isNotEmpty()
     val noteSelectionEnabled = !coursePresentation
+    val folderMode = uiState.folder?.mode
+    val useBulkActions = bulkManagement != null && folderMode in setOf(FOLDER_MODE_STUDY, FOLDER_MODE_NOTEBOOK)
     fun clearNoteSelection() {
         selectedNoteIds.clear()
     }
@@ -213,7 +219,7 @@ fun FolderViewScreen(
                 if (showNavigationHeader) {
                     item {
                         ScreenTopBar(onBackClick = onBackClick) {
-                            if (noteSelectionMode) {
+                            if (noteSelectionMode && !useBulkActions) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -264,7 +270,9 @@ fun FolderViewScreen(
                 if (!coursePresentation && pinnedNotes.isNotEmpty()) {
                     item { SectionLabel(label = "Pinned Notes") }
                     items(pinnedNotes, key = { "folder-pin-${it.id}" }) { note ->
-                        FolderPinnedNoteRow(note = note, onClick = { onNoteClick(note.id) })
+                        FolderPinnedNoteRow(note = note, onClick = {
+                            if (noteSelectionMode) toggleNoteSelection(note) else onNoteClick(note.id)
+                        })
                     }
                 }
                 if (!coursePresentation && uiState.stickyNotes.isNotEmpty()) {
@@ -341,6 +349,25 @@ fun FolderViewScreen(
                 bottomContent?.let { content -> item { content() } }
             }
 
+            if (useBulkActions && folderMode != null) {
+                val workspaceName = if (folderMode == FOLDER_MODE_NOTEBOOK) "Muslim Notebook" else "Study"
+                val targets = remember(uiState.workspace, workspaceName) {
+                    listOf(null to workspaceName) + uiState.workspace.flatMap { it.flattenFolderPaths() }
+                }
+                BulkSelectionActions(
+                    selectedIds = selectedNotes.map { it.id },
+                    moveTargets = targets,
+                    notes = true,
+                    onMove = { ids, target -> bulkManagement.moveNotes(ids, folderMode, target) },
+                    onDelete = { ids -> bulkManagement.deleteNotes(ids, folderMode) },
+                    onExport = { ids, format -> bulkManagement.exportNotes(ids, folderMode, format) },
+                    onDone = ::clearNoteSelection,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(
+                        start = 14.dp, end = 14.dp, bottom = fabBottomPadding.coerceAtLeast(18.dp),
+                    ),
+                )
+            }
+
             if (fabExpanded && !organizeMode) {
                 Box(
                     modifier = Modifier
@@ -349,7 +376,7 @@ fun FolderViewScreen(
                         .clickable { fabExpanded = false },
                 )
             }
-            if (showFloatingCreateAction && !organizeMode) FloatingActionMenu(
+            if (showFloatingCreateAction && !organizeMode && !(useBulkActions && noteSelectionMode)) FloatingActionMenu(
                 expanded = fabExpanded,
                 actions = createActions,
                 mainButtonSize = FloatingActionStackDefaults.mainButtonSize,

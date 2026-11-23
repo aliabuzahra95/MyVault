@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.myvault.app.data.local.entity.AttachmentEntity
 import com.myvault.app.data.local.entity.FOLDER_MODE_LIBRARY
 import com.myvault.app.data.local.entity.FOLDER_MODE_PERSONAL_LIBRARY
+import com.myvault.app.data.local.entity.PERSONAL_LIBRARY_ROOT_FOLDER_NAME
 import com.myvault.app.data.local.entity.FolderEntity
 import com.myvault.app.data.local.entity.PdfAnnotationEntity
 import com.myvault.app.data.local.entity.PdfReadingProgressEntity
@@ -765,4 +766,3 @@ private data class LibraryStudyNoteLinks(
 )
 
 private const val LIBRARY_ROOT_VIEW_MODE_KEY = "root"
-private const val PERSONAL_LIBRARY_ROOT_FOLDER_NAME = ".personal-library-root"

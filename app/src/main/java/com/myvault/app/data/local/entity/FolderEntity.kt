@@ -10,6 +10,7 @@ const val FOLDER_MODE_PERSONAL = "personal"
 const val FOLDER_MODE_LIBRARY = "library"
 const val FOLDER_MODE_PERSONAL_LIBRARY = "personal_library"
 
+const val PERSONAL_LIBRARY_ROOT_FOLDER_NAME = ".personal-library-root"
 const val NOTEBOOK_ROOT_FOLDER_NAME = ".muslim-notebook-root"
 
 const val FOLDER_COLOR_RED = "red"

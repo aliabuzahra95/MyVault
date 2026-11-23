@@ -9,7 +9,6 @@ import com.myvault.app.data.preferences.DrawerProfilePreferences
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.myvault.app.ui.components.DrawerGoogleProfile
 import com.myvault.app.ui.components.DrawerIdentity
-import com.myvault.app.ui.components.drawerAccountKey
 import com.myvault.app.ui.components.resolveDrawerIdentity
 import com.myvault.app.data.sync.GoogleDriveRestoreController
 import com.myvault.app.data.sync.displayMessage
@@ -24,7 +23,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,16 +64,6 @@ class ShellPreferencesViewModel @Inject constructor(
                     }
                 }.getOrNull()
             }
-        }
-    }
-
-    fun setDrawerDisplayName(accountKey: String, name: String, onComplete: (Boolean) -> Unit) {
-        viewModelScope.launch {
-            val success = runCatching {
-                check(drawerAccountKey(preferences.userPreferences.first().googleDriveAccountEmail) == accountKey)
-                drawerProfiles.setName(accountKey, name)
-            }.isSuccess
-            onComplete(success)
         }
     }
 

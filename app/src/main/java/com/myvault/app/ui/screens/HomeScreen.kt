@@ -1,6 +1,8 @@
 package com.myvault.app.ui.screens
 
 import android.net.Uri
+import com.myvault.app.ui.components.BulkSelectionActions
+import com.myvault.app.ui.viewmodel.BulkManagementViewModel
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -209,6 +211,8 @@ fun HomeScreen(
     onDeleteNotebookStickyNote: (String) -> Unit = {},
     onToggleNotebookStickyNoteProminence: (String) -> Unit = {},
     onMoveNotebookStickyNote: (String, Int) -> Unit = { _, _ -> },
+    bulkManagement: BulkManagementViewModel? = null,
+    bulkSelectionActive: Boolean = true,
 ) {
     val colors = VaultThemeTokens.colors
     BackHandler(enabled = uiState.searchQuery.isNotBlank()) {
@@ -258,7 +262,7 @@ fun HomeScreen(
     var managePinnedNotesOpen by remember { mutableStateOf(false) }
     var manageFavouriteNotesOpen by remember { mutableStateOf(false) }
     var manageSelectionMode by remember { mutableStateOf(false) }
-    var moveOnlySelectionMode by remember { mutableStateOf(false) }
+    var noteOnlySelectionMode by remember { mutableStateOf(false) }
     var organizeMode by remember { mutableStateOf(false) }
     var moveSelectedNotesOpen by remember { mutableStateOf(false) }
     var deleteSelectedOpen by remember { mutableStateOf(false) }
@@ -276,10 +280,10 @@ fun HomeScreen(
     fun clearSelectionMode() {
         selectedItemIds.clear()
         manageSelectionMode = false
-        moveOnlySelectionMode = false
+        noteOnlySelectionMode = false
     }
     fun toggleSelectedItem(item: VaultTreeItem) {
-        if (moveOnlySelectionMode && item.type != VaultTreeItemType.Note) return
+        if (noteOnlySelectionMode && item.type != VaultTreeItemType.Note) return
         selectedItemIds.toggle(item.id)
         if (selectedItemIds.isEmpty()) clearSelectionMode()
     }
@@ -293,9 +297,12 @@ fun HomeScreen(
         selectedItemIds.clear()
         selectedItemIds[note.id] = true
         manageSelectionMode = true
-        moveOnlySelectionMode = true
+        noteOnlySelectionMode = true
         noteActionsOpen = false
         folderActionsOpen = false
+    }
+    LaunchedEffect(bulkSelectionActive) {
+        if (!bulkSelectionActive && noteOnlySelectionMode) clearSelectionMode()
     }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(onImportFileClick)
@@ -318,7 +325,7 @@ fun HomeScreen(
     fun beginStudyOrganize() {
         selectedItemIds.clear()
         manageSelectionMode = false
-        moveOnlySelectionMode = false
+        noteOnlySelectionMode = false
         studySearchOpen = false
         onSearchQueryChange("")
         onStudySortModeChange(StudySortMode.Manual)
@@ -334,7 +341,7 @@ fun HomeScreen(
         studySearchOpen = false
         onSearchQueryChange("")
     }
-    BackHandler(enabled = manageSelectionMode) {
+    BackHandler(enabled = manageSelectionMode && bulkSelectionActive) {
         clearSelectionMode()
     }
 
@@ -392,11 +399,28 @@ fun HomeScreen(
             onViewAllStickiesClick = { viewAllNotebookStickiesOpen = true },
             onStickyClick = { editingNotebookSticky = it },
         )
-        if (manageSelectionMode) {
+        if (bulkManagement != null) {
+            val moveTargets = remember(uiState.workspace, corpusTitle) {
+                listOf(null to corpusTitle) + uiState.workspace.flatMap { it.flattenFolderPaths() }
+            }
+            BulkSelectionActions(
+                selectedIds = if (noteOnlySelectionMode && bulkSelectionActive) selectedNotes.map { it.id } else emptyList(),
+                moveTargets = moveTargets,
+                notes = true,
+                onMove = { ids, folder -> bulkManagement.moveNotes(ids, currentFolderMode, folder) },
+                onDelete = { ids -> bulkManagement.deleteNotes(ids, currentFolderMode) },
+                onExport = { ids, format -> bulkManagement.exportNotes(ids, currentFolderMode, format) },
+                onDone = ::clearSelectionMode,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(
+                    start = 14.dp, end = 14.dp, bottom = fabBottomPadding.coerceAtLeast(18.dp),
+                ),
+            )
+        }
+        if (manageSelectionMode && (bulkManagement == null || !noteOnlySelectionMode)) {
             SelectionManageBar(
                 selectedCount = selectedItems.size,
                 selectedNoteCount = selectedNotes.size,
-                showExtendedActions = !moveOnlySelectionMode,
+                showExtendedActions = !noteOnlySelectionMode,
                 onMoveNotes = { moveSelectedNotesOpen = true },
                 onPinNotes = {
                     selectedNotes.forEach { onSetNotePinnedClick(it.id, true) }
@@ -412,7 +436,7 @@ fun HomeScreen(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = if (fabBottomPadding < 18.dp) 18.dp else fabBottomPadding),
             )
-        } else if (!organizeMode) {
+        } else if (!manageSelectionMode && !organizeMode) {
             CorpusFab(
                 onClick = { studyCreateMenuOpen = true },
                 modifier = Modifier
@@ -884,7 +908,7 @@ fun HomeScreen(
                 PremiumAction("Select items", Icons.Rounded.CheckCircle) {
                     selectedItemIds.clear()
                     manageSelectionMode = true
-                    moveOnlySelectionMode = false
+                    noteOnlySelectionMode = false
                     manageMenuOpen = false
                 },
                 PremiumAction("Organise folders", Icons.Rounded.SwapVert) {
@@ -1643,7 +1667,7 @@ private fun VaultTreeItem.filterStudyNode(term: String): VaultTreeItem? {
 private fun VaultTreeItem.containsFolder(folderId: String): Boolean =
     children.any { it.id == folderId || it.containsFolder(folderId) }
 
-private fun VaultTreeItem.flattenFolderPaths(parentPath: String = ""): List<Pair<String, String>> =
+internal fun VaultTreeItem.flattenFolderPaths(parentPath: String = ""): List<Pair<String, String>> =
     flattenFolderPathItems(parentPath).map { (folder, path) -> folder.id to path }
 
 private fun VaultTreeItem.flattenFolderPathItems(parentPath: String = ""): List<Pair<VaultTreeItem, String>> =

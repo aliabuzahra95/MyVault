@@ -244,17 +244,34 @@ class NoteRepository @Inject constructor(
         database.withTransaction {
             val notes = noteDao.getAllIncludingDeleted()
             val note = notes.firstOrNull { it.id == noteId } ?: return@withTransaction
-            val descendantIds = NoteRelationshipGraph.descendantIds(noteId, notes)
-            val now = System.currentTimeMillis()
-            if (note.parentNoteId != null && note.folderId != folderId) {
-                noteDao.updateFolderAndParent(noteId, folderId, null, now)
-            } else {
-                noteDao.updateFolder(noteId, folderId, now)
-            }
-            if (descendantIds.isNotEmpty()) {
-                noteDao.updateFolderForIds(descendantIds, folderId, now)
-            }
+            moveNoteTree(note, folderId, NoteRelationshipGraph.descendantIds(noteId, notes))
         }
+    }
+
+    suspend fun moveSelectedNotes(ids: List<String>, mode: String, folderId: String?) = database.withTransaction {
+        val folders = folderDao.getAll()
+        val notes = noteDao.getAll()
+        val selected = checkedNoteSelection(ids, mode, folders, notes)
+        check(folderId == null || folders.isActiveFolderInMode(folderId, mode)) {
+            "That destination is no longer available in this workspace."
+        }
+        val target = folderId ?: if (mode == FOLDER_MODE_NOTEBOOK) notebookRootFolderId() else null
+        val moving = selected.filter { it.folderId != target }
+        requireCompleteNoteTrees(moving, ids.toSet(), notes)
+        val movingIds = moving.mapTo(hashSetOf()) { it.id }
+        moving.filter { it.parentNoteId !in movingIds }.forEach { note ->
+            moveNoteTree(note, target, NoteRelationshipGraph.descendantIds(note.id, notes))
+        }
+    }
+
+    private suspend fun moveNoteTree(note: NoteEntity, folderId: String?, descendantIds: List<String>) {
+        val now = System.currentTimeMillis()
+        if (note.parentNoteId != null && note.folderId != folderId) {
+            noteDao.updateFolderAndParent(note.id, folderId, null, now)
+        } else {
+            noteDao.updateFolder(note.id, folderId, now)
+        }
+        if (descendantIds.isNotEmpty()) noteDao.updateFolderForIds(descendantIds, folderId, now)
     }
 
     suspend fun moveNoteToMode(noteId: String, mode: String) {
@@ -352,10 +369,22 @@ class NoteRepository @Inject constructor(
     suspend fun deleteNote(noteId: String) {
         database.withTransaction {
             val notes = noteDao.getAllIncludingDeleted()
-            val noteIds = listOf(noteId) + NoteRelationshipGraph.descendantIds(noteId, notes)
-            val now = System.currentTimeMillis()
-            noteDao.updateDeletedAt(noteIds, now, now)
-            attachmentDao.updateDeletedAtForNotes(noteIds, now)
+            markNotesDeleted(listOf(noteId) + NoteRelationshipGraph.descendantIds(noteId, notes))
+        }
+    }
+
+    suspend fun deleteSelectedNotes(ids: List<String>, mode: String) = database.withTransaction {
+        val notes = noteDao.getAll()
+        val selected = checkedNoteSelection(ids, mode, folderDao.getAll(), notes)
+        requireCompleteNoteTrees(selected, ids.toSet(), notes)
+        markNotesDeleted(selected.map { it.id })
+    }
+
+    private suspend fun markNotesDeleted(ids: List<String>) {
+        val now = System.currentTimeMillis()
+        ids.chunked(500).forEach { batch ->
+            noteDao.updateDeletedAt(batch, now, now)
+            attachmentDao.updateDeletedAtForNotes(batch, now)
         }
     }
 

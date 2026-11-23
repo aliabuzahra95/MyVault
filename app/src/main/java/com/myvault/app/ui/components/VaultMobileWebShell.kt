@@ -34,14 +34,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -51,9 +49,6 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalDrawerSheet
@@ -71,8 +66,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -145,7 +138,6 @@ fun VaultMobileWebShell(
     onThemeSelected: () -> Unit,
     profile: DrawerIdentity = resolveDrawerIdentity(accountEmail, emptyMap(), null),
     onDrawerOpened: () -> Unit = {},
-    onSaveDisplayName: (String, String, (Boolean) -> Unit) -> Unit = { _, _, complete -> complete(false) },
     backupRunning: Boolean = false,
     selectedApplicationDestination: VaultMobileWebApplicationDestination? = null,
     attachmentsSelected: Boolean = false,
@@ -172,6 +164,7 @@ fun VaultMobileWebShell(
     val density = LocalDensity.current
     val drawerGestureEdgeWidth = with(density) { 24.dp.toPx() }
     val drawerGestureZoneHeight = with(density) { 200.dp.toPx() }
+    var switchingWorkspace by remember(workspaceKey) { mutableStateOf(false) }
     val workspaceExpansionPrefix = "$workspaceKey::"
     var expandedExplorerKeys by rememberSaveable(workspaceKey) {
         mutableStateOf(
@@ -179,11 +172,6 @@ fun VaultMobileWebShell(
                 .mapNotNull { it.removePrefix(workspaceExpansionPrefix).takeIf { key -> key != it } },
         )
     }
-    var workspaceChooserOpen by rememberSaveable { mutableStateOf(false) }
-    var profileOpen by rememberSaveable(profile.accountKey) { mutableStateOf(false) }
-    var profileName by rememberSaveable(profile.accountKey) { mutableStateOf("") }
-    var profileSaving by remember(profile.accountKey) { mutableStateOf(false) }
-    var profileError by remember(profile.accountKey) { mutableStateOf(false) }
 
     LaunchedEffect(drawerState.currentValue) {
         if (drawerState.currentValue == DrawerValue.Open) onDrawerOpened()
@@ -267,8 +255,14 @@ fun VaultMobileWebShell(
                         DrawerProfileHeader(
                             profile = profile,
                             workspaceLabel = workspaceLabel,
-                            onWorkspaceSelected = { closeDrawerThen { workspaceChooserOpen = true } },
-                            onEditName = { profileName = profile.displayName; profileError = false; profileOpen = true },
+                            onWorkspaceSelected = {
+                                if (!switchingWorkspace && drawerState.isOpen && drawerState.targetValue == DrawerValue.Open) {
+                                    switchingWorkspace = true
+                                    onWorkspaceSelected(if (workspaceLabel == "Personal") "Islamic Corpus" else "Personal")
+                                    scope.launch { drawerState.close() }
+                                }
+                            },
+                            workspaceSwitchEnabled = !switchingWorkspace && drawerState.targetValue == DrawerValue.Open,
                             onSearch = { closeDrawerThen(onSearchSelected) },
                         )
                         Column(
@@ -445,61 +439,6 @@ fun VaultMobileWebShell(
         scope.launch { drawerState.close() }
     }
 
-    if (profileOpen) {
-        val validName = validDrawerName(profileName)
-        AlertDialog(
-            onDismissRequest = { if (!profileSaving) profileOpen = false },
-            title = { Text("Display name") },
-            containerColor = colors.surface,
-            text = {
-                OutlinedTextField(
-                    value = profileName,
-                    onValueChange = { profileName = it; profileError = false },
-                    label = { Text("Display name") },
-                    singleLine = true,
-                    enabled = !profileSaving,
-                    isError = !validName || profileError,
-                    supportingText = if (!validName || profileError) ({ Text(if (!validName) "Use $DRAWER_NAME_MAX_LENGTH characters or fewer" else "Could not save. Please try again.") }) else null,
-                )
-            },
-            confirmButton = {
-                TextButton(enabled = validName && !profileSaving, onClick = {
-                    profileSaving = true
-                    onSaveDisplayName(profile.accountKey, profileName) { success ->
-                        profileSaving = false
-                        if (success) profileOpen = false else profileError = true
-                    }
-                }) { Text(if (profileSaving) "Saving..." else "Save") }
-            },
-            dismissButton = { TextButton(enabled = !profileSaving, onClick = { profileOpen = false }) { Text("Cancel") } },
-        )
-    }
-    if (workspaceChooserOpen) {
-        VaultActionModal(
-            title = "Switch workspace",
-            actions = listOf(
-                VaultModalAction(
-                    label = "Islamic Corpus",
-                    icon = Icons.Outlined.AutoStories,
-                    selected = workspaceLabel == "Islamic Corpus",
-                    onClick = {
-                        workspaceChooserOpen = false
-                        if (workspaceLabel != "Islamic Corpus") onWorkspaceSelected("Islamic Corpus")
-                    },
-                ),
-                VaultModalAction(
-                    label = "Personal",
-                    icon = Icons.Outlined.PersonOutline,
-                    selected = workspaceLabel == "Personal",
-                    onClick = {
-                        workspaceChooserOpen = false
-                        if (workspaceLabel != "Personal") onWorkspaceSelected("Personal")
-                    },
-                ),
-            ),
-            onDismiss = { workspaceChooserOpen = false },
-        )
-    }
 }
 
 private fun List<String>.toggleKey(key: String): List<String> =
@@ -724,7 +663,7 @@ private fun DrawerProfileHeader(
     profile: DrawerIdentity,
     workspaceLabel: String,
     onWorkspaceSelected: () -> Unit,
-    onEditName: () -> Unit,
+    workspaceSwitchEnabled: Boolean,
     onSearch: () -> Unit,
 ) {
     val colors = VaultThemeTokens.colors
@@ -739,8 +678,11 @@ private fun DrawerProfileHeader(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clickable(onClick = onEditName)
-                .semantics { contentDescription = "Edit MyVault display name" },
+                .clickable(
+                    enabled = workspaceSwitchEnabled,
+                    onClickLabel = if (workspaceLabel == "Personal") "Switch to Islamic Corpus" else "Switch to Personal",
+                    onClick = onWorkspaceSelected,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DrawerProfilePhoto(profile)
@@ -755,8 +697,6 @@ private fun DrawerProfileHeader(
                 )
                 Text(
                     text = workspaceLabel.uppercase(),
-                    modifier = Modifier.clickable(onClick = onWorkspaceSelected)
-                        .semantics { contentDescription = "Change workspace" },
                     color = colors.textMuted,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.W700,

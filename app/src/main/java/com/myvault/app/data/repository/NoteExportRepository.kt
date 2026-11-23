@@ -1,6 +1,12 @@
 package com.myvault.app.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
+import com.myvault.app.data.local.VaultDatabase
+import com.myvault.app.data.local.dao.NoteTableDao
+import com.myvault.app.data.local.entity.BlockEntity
+import com.myvault.app.data.local.entity.NoteEntity
+import com.myvault.app.ui.screens.parseRichImport
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -26,6 +32,11 @@ import com.myvault.app.ui.screens.parseVaultRichTextDocument
 import com.myvault.app.ui.screens.withVaultBidiIsolation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.OutputStream
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -35,30 +46,88 @@ import kotlin.math.roundToInt
 @Singleton
 class NoteExportRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
+    private val database: VaultDatabase,
     private val noteDao: NoteDao,
+    private val noteTableDao: NoteTableDao,
     private val blockDao: BlockDao,
     private val attachmentDao: AttachmentDao,
 ) {
-    suspend fun exportText(noteId: String, destination: Uri) = withContext(Dispatchers.IO) {
-        val note = noteDao.getAllIncludingDeleted().firstOrNull { it.id == noteId } ?: error("Note not found")
-        context.contentResolver.openOutputStream(destination)?.bufferedWriter()?.use { writer ->
-            writer.appendLine(note.title)
-            writer.appendLine()
-            writer.append(note.bodyPlainText)
-        } ?: error("Unable to write export")
-    }
+    suspend fun exportText(noteId: String, destination: Uri) =
+        exportSingle(noteId, destination, NoteExportFormat.Text)
 
-    suspend fun exportPdf(noteId: String, destination: Uri) = withContext(Dispatchers.IO) {
-        val (title, body) = loadNote(noteId)
-        val temporary = File.createTempFile("note-export-", ".pdf", context.cacheDir)
-        try {
-            renderPdf(title, body, temporary)
-            context.contentResolver.openOutputStream(destination)?.use { output ->
-                temporary.inputStream().use { it.copyTo(output) }
-            } ?: error("Unable to write export")
-        } finally {
-            temporary.delete()
+    suspend fun exportPdf(noteId: String, destination: Uri) =
+        exportSingle(noteId, destination, NoteExportFormat.Pdf)
+
+    private suspend fun exportSingle(noteId: String, destination: Uri, format: NoteExportFormat) =
+        withContext(Dispatchers.IO) {
+            val note = noteDao.getById(noteId) ?: error("Note not found")
+            val entry = exportEntry(note.title, loadExportBody(note), format)
+            val staged = stageSelectionExport(context.cacheDir, "MyVault-Notes-Export.zip", listOf(entry))
+            try {
+                staged.save(context, destination)
+            } finally {
+                staged.file.delete()
+            }
         }
+
+    suspend fun stageSelectedNotes(ids: List<String>, mode: String, format: NoteExportFormat): StagedExport =
+        withContext(Dispatchers.IO) {
+            val entries = database.withTransaction {
+                checkedNoteSelection(ids, mode, database.folderDao().getAll(), noteDao.getAll()).map { note ->
+                    exportEntry(note.title, loadExportBody(note), format)
+                }
+            }
+            val operation = coroutineContext
+            stageSelectionExport(context.cacheDir, "MyVault-Notes-Export.zip", entries.map { entry ->
+                entry.copy(write = { output ->
+                    operation.ensureActive()
+                    entry.write(output)
+                })
+            })
+        }
+
+    private fun exportEntry(title: String, body: VaultRichTextDocument, format: NoteExportFormat): ExportEntry =
+        ExportEntry("${title.ifBlank { "Untitled note" }}.${format.extension}", format.mimeType) { output ->
+            when (format) {
+                NoteExportFormat.Text -> {
+                    val writer = output.writer(Charsets.UTF_8)
+                    writer.append(title).append("\n\n").append(body.text)
+                    writer.flush()
+                }
+                NoteExportFormat.Pdf -> renderPdf(title, body, output)
+            }
+        }
+
+    private suspend fun loadExportBody(note: NoteEntity): VaultRichTextDocument {
+        val blocks = blockDao.getForNote(note.id)
+        val content = blocks.filter { it.type in exportBlockTypes }
+        var numbered = 0
+        val documents = content.map { block ->
+            numbered = if (block.type == "numbered") numbered + 1 else 0
+            block.toExportDocument(numbered)
+        }.ifEmpty { listOf(VaultRichTextDocument(note.bodyPlainText, emptyList())) }
+        val tables = if (content.isEmpty() && note.bodyPlainText.isNotEmpty()) {
+            // The stored plain-text fallback already includes any table text.
+            emptyList()
+        } else {
+            noteTableDao.getForNote(note.id).map { table ->
+                val rows = JSONArray(table.cellsJson)
+                val text = List(rows.length()) { row ->
+                    val cells = rows.getJSONArray(row)
+                    List(cells.length()) { column -> cells.optString(column) }.joinToString(" | ")
+                }.joinToString("\n")
+                VaultRichTextDocument(text, emptyList())
+            }
+        }
+        val text = StringBuilder()
+        val marks = mutableListOf<VaultStyleMark>()
+        (documents + tables).forEachIndexed { index, document ->
+            if (index > 0) text.append('\n')
+            val offset = text.length
+            text.append(document.text)
+            marks += document.styleMarks.map { it.copy(start = it.start + offset, end = it.end + offset) }
+        }
+        return VaultRichTextDocument(text.toString(), marks)
     }
 
     suspend fun exportNotebookPdf(
@@ -111,7 +180,37 @@ private val headingStyles = setOf(
     VaultInlineStyle.Heading4,
 )
 
-private fun renderPdf(title: String, body: VaultRichTextDocument, output: File) {
+private val exportBlockTypes = setOf(
+    "rich_text", "rich_html", "rich_body", "paragraph", "heading", "quote",
+    "checklist", "checklist_checked", "bullet", "numbered", "link", "divider",
+)
+
+private fun BlockEntity.toExportDocument(numbered: Int): VaultRichTextDocument {
+    when (type) {
+        "rich_text" -> return parseVaultRichTextDocument(content)
+            ?: error("Stored rich text could not be read safely.")
+        "rich_html" -> return parseRichImport(content, null).document
+        "rich_body" -> return VaultRichTextDocument(JSONObject(content).getString("text"), emptyList())
+    }
+    val text = when (type) {
+        "bullet" -> "• $content"
+        "numbered" -> "$numbered. $content"
+        "checklist" -> "☐ $content"
+        "checklist_checked" -> "☑ $content"
+        "link" -> content.replaceFirst("|", " ")
+        "divider" -> ""
+        else -> content
+    }
+    val style = when (type) {
+        "heading" -> VaultInlineStyle.Heading2
+        "quote" -> VaultInlineStyle.Quote
+        else -> null
+    }
+    val marks = if (style != null && text.isNotEmpty()) listOf(VaultStyleMark(0, text.length, style)) else emptyList()
+    return VaultRichTextDocument(text, marks)
+}
+
+private fun renderPdf(title: String, body: VaultRichTextDocument, output: OutputStream) {
     val pageWidth = 595
     val pageHeight = 842
     val margin = 48f
@@ -171,7 +270,7 @@ private fun renderPdf(title: String, body: VaultRichTextDocument, output: File) 
             drawParagraph(paragraph, if (heading) 8f else 5f)
         }
         document.finishPage(page)
-        output.outputStream().use(document::writeTo)
+        document.writeTo(output)
     } finally {
         document.close()
     }
