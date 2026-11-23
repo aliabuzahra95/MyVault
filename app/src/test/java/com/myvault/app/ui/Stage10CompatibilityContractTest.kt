@@ -16,7 +16,8 @@ class Stage10CompatibilityContractTest {
     fun `batch pin remains workspace wide and selection controls stay reachable`() {
         val home = source("ui/screens/HomeScreen.kt")
 
-        assertTrue(home.contains("if (manageSelectionMode) {\n            SelectionManageBar("))
+        assertTrue(home.contains("if (manageSelectionMode && (bulkManagement == null || !noteOnlySelectionMode))"))
+        assertTrue(home.contains("SelectionManageBar("))
         assertTrue(home.contains("selectedNotes.forEach { onSetNotePinnedClick(it.id, true) }"))
         assertFalse(home.contains("selectedNotes.forEach { onSetNoteFolderPinnedClick(it.id, true) }"))
     }

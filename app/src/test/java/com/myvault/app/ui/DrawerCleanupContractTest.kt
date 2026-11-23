@@ -37,6 +37,7 @@ class DrawerCleanupContractTest {
         val vm = source("ui/viewmodel/ShellPreferencesViewModel.kt")
         assertTrue(vm.contains("GoogleSignIn.getLastSignedInAccount(context)"))
         assertFalse(vm.contains("requestScopes"))
-        assertTrue(vm.contains("check(drawerAccountKey(preferences.userPreferences.first().googleDriveAccountEmail) == accountKey)"))
+        assertTrue(vm.contains("resolveDrawerIdentity(prefs.googleDriveAccountEmail, names, google)"))
+        assertFalse(vm.contains("setDrawerDisplayName("))
     }
 }
