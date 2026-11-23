@@ -192,7 +192,7 @@ class ReflectionsPortDeviceTest {
                     onDismissReciterPicker = {}, onSelectAudioReciter = {}, onPlayAudioForAyah = {}, onToggleAudioPlayback = {},
                     onStopAudio = {}, onSeekAudioTo = {}, onSetAudioSpeed = {}, onSetAudioListeningMode = {}, onSkipAudioBy = {},
                     onPlayAdjacentAudio = {}, onChooseOtherReciter = {}, onRefreshAudioDownloads = {}, onDownloadSurahAudio = { _, _ -> },
-                    onMemoriseFromHere = {}, onPendingScrollHandled = { state = state.copy(pendingScrollVerseKey = null) },
+                    onPendingScrollHandled = { state = state.copy(pendingScrollVerseKey = null) },
                     requestedReflectionNoteId = request, requestedReflectionVerseKey = "22:11", onRequestedReflectionHandled = { request = null })
             } } }
             text("Edit reflection")

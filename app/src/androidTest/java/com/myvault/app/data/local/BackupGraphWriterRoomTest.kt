@@ -87,7 +87,7 @@ class BackupGraphWriterRoomTest {
         suspend fun prepared(onProgress: suspend (GraphBackupProgress) -> Unit = {}): PreparedBackupBaseline {
             journal.registerAccount(ctx.accountScope)
             val prefs = VaultPreferences(base, journal)
-            val repo = BackupRepository(base,db,db.folderDao(),db.folderStickyNoteDao(),db.noteDao(),db.blockDao(),db.courseDao(),db.tagDao(),db.attachmentDao(),db.searchDao(),db.noteTableDao(),db.noteVersionDao(),db.pdfReadingProgressDao(),db.pdfAnnotationDao(),db.pdfAnnotationSegmentDao(),db.sourceBacklinkDao(),db.knowledgeTagDao(),prefs)
+            val repo = BackupRepository(base,db,db.folderDao(),db.folderStickyNoteDao(),db.notebookStickyNoteDao(),db.noteDao(),db.blockDao(),db.courseDao(),db.tagDao(),db.attachmentDao(),db.searchDao(),db.noteTableDao(),db.noteVersionDao(),db.pdfReadingProgressDao(),db.pdfAnnotationDao(),db.pdfAnnotationSegmentDao(),db.sourceBacklinkDao(),db.knowledgeTagDao(),prefs)
             return BackupBaselinePreparer(base,db,journal,prefs,repo,BackupBinaryStore(base,db,journal)).prepare(ctx.accountScope,onProgress).also { stagedBaselines += it.directory }
         }
         suspend fun root(): GraphWriterResult { note(); return writer().createRoot(prepared()) }

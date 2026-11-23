@@ -54,7 +54,7 @@ class BackupLocalCaptureRoomTest {
             assertEquals(2, pending.records.size); assertEquals(2, pending.queriedRecords.size)
             assertEquals(digest.sha256, pending.binaries.single().sha256)
             assertNull(pending.binaries.single().reusableCloudFileId)
-            val repo = BackupRepository(context,db,db.folderDao(),db.folderStickyNoteDao(),db.noteDao(),db.blockDao(),db.courseDao(),db.tagDao(),db.attachmentDao(),db.searchDao(),db.noteTableDao(),db.noteVersionDao(),db.pdfReadingProgressDao(),db.pdfAnnotationDao(),db.pdfAnnotationSegmentDao(),db.sourceBacklinkDao(),db.knowledgeTagDao(),preferences)
+            val repo = BackupRepository(context,db,db.folderDao(),db.folderStickyNoteDao(),db.notebookStickyNoteDao(),db.noteDao(),db.blockDao(),db.courseDao(),db.tagDao(),db.attachmentDao(),db.searchDao(),db.noteTableDao(),db.noteVersionDao(),db.pdfReadingProgressDao(),db.pdfAnnotationDao(),db.pdfAnnotationSegmentDao(),db.sourceBacklinkDao(),db.knowledgeTagDao(),preferences)
             val staged = BackupBaselinePreparer(context,db,journal,preferences,repo,binaries).prepare("a@example.com")
             val entries = staged.objects.mapIndexed { index, obj -> JSONObject().put("path", obj.path).put("backupEntry", obj.backupEntry)
                 .put("kind",obj.kind).put("size",obj.byteSize).put("sha256",obj.sha256).put("cloudFileId","fixture-$index") }
