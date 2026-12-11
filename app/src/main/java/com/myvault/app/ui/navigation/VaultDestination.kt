@@ -20,6 +20,7 @@ sealed class VaultDestination(val route: String, val label: String) {
         fun route(attachmentId: String, pageIndex: Int? = null) =
             "attachment/$attachmentId?page=${pageIndex ?: -1}"
     }
+    data object QuranSearch : VaultDestination("quran-search", "Search Qur’an")
     data object Search : VaultDestination("search", "Search")
     data object Favourites : VaultDestination("favourites", "Favourites")
     data object QuranReflections : VaultDestination("quran-reflections", "Qur'an Reflections")

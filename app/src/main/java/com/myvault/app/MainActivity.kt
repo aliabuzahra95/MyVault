@@ -54,6 +54,7 @@ import com.myvault.app.ui.screens.toJsonArrayString
 import com.myvault.app.ui.theme.VaultTheme
 import com.myvault.app.ui.theme.VaultThemeMode
 import com.myvault.app.ui.theme.VaultThemeTokens
+import com.myvault.app.widget.quran.QuranSearchWidgetProvider
 import com.myvault.app.widget.quran.QuranWidgetContract
 import com.myvault.app.widget.quran.QuranWidgetProvider
 import com.myvault.app.widget.quran.QuranWidgetStateStore
@@ -72,6 +73,7 @@ class MainActivity : FragmentActivity() {
     private var promptShowing = false
     private var lastPausedAt = 0L
     private var pendingSharedNoteId by mutableStateOf<String?>(null)
+    private var pendingQuranSearchRequest by mutableLongStateOf(0L)
     private var pendingWidgetQuranVerseKey by mutableStateOf<String?>(null)
     private var pendingWidgetNoteOpen by mutableStateOf<PendingWidgetNoteOpen?>(null)
     private var pendingQuickNoteCreate by mutableStateOf(false)
@@ -84,6 +86,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState != null) {
             lastPausedAt = savedInstanceState.getLong("lastPausedAt", 0L)
             pendingSharedNoteId = savedInstanceState.getString("pendingSharedNoteId")
+            pendingQuranSearchRequest = savedInstanceState.getLong("pendingQuranSearchRequest")
             pendingWidgetQuranVerseKey = savedInstanceState.getString("pendingWidgetQuranVerseKey")
             savedInstanceState.getString("pendingWidgetNoteId")?.let { noteId ->
                 pendingWidgetNoteOpen = PendingWidgetNoteOpen(
@@ -223,6 +226,9 @@ class MainActivity : FragmentActivity() {
                                     pendingWidgetNoteOpen = null
                                     pendingSharedNoteId = null
                                 },
+                                pendingQuranSearchRequest = pendingQuranSearchRequest,
+                                quranSearchUnlocked = !userPreferences.securityLockEnabled || unlocked,
+                                onPendingQuranSearchConsumed = { pendingQuranSearchRequest = 0L },
                                 pendingOpenQuranVerseKey = pendingWidgetQuranVerseKey,
                                 onPendingOpenQuranConsumed = { pendingWidgetQuranVerseKey = null },
                             )
@@ -247,6 +253,7 @@ class MainActivity : FragmentActivity() {
         super.onSaveInstanceState(outState)
         outState.putLong("lastPausedAt", lastPausedAt)
         outState.putString("pendingSharedNoteId", pendingSharedNoteId)
+        outState.putLong("pendingQuranSearchRequest", pendingQuranSearchRequest)
         outState.putString("pendingWidgetQuranVerseKey", pendingWidgetQuranVerseKey)
         outState.putString("pendingWidgetNoteId", pendingWidgetNoteOpen?.noteId)
         outState.putString("pendingWidgetCourseId", pendingWidgetNoteOpen?.courseId)
@@ -291,6 +298,11 @@ class MainActivity : FragmentActivity() {
 
     private fun handleQuranWidgetIntent(intent: Intent?) {
         val source = intent ?: return
+        if (source.action == QuranSearchWidgetProvider.ACTION_SEARCH_QURAN) {
+            pendingQuranSearchRequest = android.os.SystemClock.elapsedRealtimeNanos()
+            source.action = Intent.ACTION_MAIN
+            return
+        }
         if (!source.hasExtra(QuranWidgetContract.EXTRA_SURAH_NUMBER)) return
         val location = validatedWidgetLocation(
             surahNumber = source.getIntExtra(QuranWidgetContract.EXTRA_SURAH_NUMBER, 1),

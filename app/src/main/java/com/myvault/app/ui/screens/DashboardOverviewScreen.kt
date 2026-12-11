@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +54,7 @@ internal fun DashboardOverviewScreen(
     onOpenActivity: (DashboardActivityItem) -> Unit,
     onViewAllLibrary: () -> Unit,
     modifier: Modifier = Modifier,
+    onQuranSearch: () -> Unit = {},
 ) {
     val colors = VaultThemeTokens.colors
     var allPins by rememberSaveable { mutableStateOf(false) }
@@ -63,6 +65,14 @@ internal fun DashboardOverviewScreen(
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text("Dashboard", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text)
                 Text("Continue where you left off", fontSize = 12.sp, color = colors.textMuted)
+            }
+            IconButton(onClick = onQuranSearch) {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = "Search Qur’an",
+                    tint = colors.accent,
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
         LazyColumn(

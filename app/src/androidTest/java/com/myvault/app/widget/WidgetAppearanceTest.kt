@@ -38,6 +38,20 @@ class WidgetAppearanceTest {
         } finally { store.delete(91001); store.delete(91002) }
     }
 
+    @Test fun compactQuickNoteUsesDarkDefaultAndHonorsAnExplicitLightChoice() {
+        val store = WidgetAppearanceStore(context)
+        val widgetId = 91004
+        store.delete(widgetId)
+        try {
+            assertTrue(store.isDark(widgetId, defaultDark = true))
+            assertFalse(store.isDark(widgetId))
+            store.setDark(widgetId, false)
+            assertFalse(store.isDark(widgetId, defaultDark = true))
+        } finally {
+            store.delete(widgetId)
+        }
+    }
+
     @Test fun launcherViewsRenderSelectedPaletteInOppositeSystemTheme() {
         val store = WidgetAppearanceStore(context)
         try {

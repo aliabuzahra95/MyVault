@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.widget.RemoteViews
 import com.myvault.app.MainActivity
 import com.myvault.app.R
 
@@ -30,13 +29,14 @@ class QuickNoteWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun updateWidget(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
-            val width = manager.getAppWidgetOptions(appWidgetId)
-                .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 180)
-            val layout = when (quickNoteSizeBucket(width)) {
+            val size = quickNoteWidgetSize(manager, appWidgetId)
+            val layout = when (size) {
                 QuickNoteSizeBucket.Compact -> R.layout.widget_quick_note_compact
                 QuickNoteSizeBucket.Wide -> R.layout.widget_quick_note_wide
             }
-            val views = com.myvault.app.widget.widgetRemoteViews(context, appWidgetId, layout)
+            val views = com.myvault.app.widget.widgetRemoteViews(
+                context, appWidgetId, layout, defaultDark = size == QuickNoteSizeBucket.Compact,
+            )
             val intent = Intent(context, MainActivity::class.java).apply {
                 action = NoteWidgetContract.ACTION_QUICK_CREATE_NOTE
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -55,3 +55,9 @@ class QuickNoteWidgetProvider : AppWidgetProvider() {
         }
     }
 }
+
+internal fun quickNoteWidgetSize(manager: AppWidgetManager, appWidgetId: Int): QuickNoteSizeBucket =
+    quickNoteSizeBucket(
+        manager.getAppWidgetOptions(appWidgetId)
+            .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 180),
+    )

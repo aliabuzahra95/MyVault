@@ -13,7 +13,9 @@ class NoteWidgetContractTest {
         assertTrue(manifest.contains(".widget.note.NoteWidgetConfigActivity"))
         assertTrue(File("src/main/res/xml/note_widget_info.xml").readText().contains("android:configure"))
         val quickInfo = File("src/main/res/xml/quick_note_widget_info.xml").readText()
-        assertTrue(quickInfo.contains("widget_quick_note_wide"))
+        assertTrue(quickInfo.contains("widget_quick_note_compact"))
+        assertTrue(quickInfo.contains("android:targetCellWidth=\"1\""))
+        assertTrue(quickInfo.contains("android:targetCellHeight=\"1\""))
         assertTrue(quickInfo.contains("WidgetAppearanceActivity"))
         assertTrue(quickInfo.contains("reconfigurable|configuration_optional"))
         assertTrue(manifest.contains(".widget.WidgetAppearanceActivity"))
@@ -36,8 +38,8 @@ class NoteWidgetContractTest {
         assertTrue(layouts.all { !it.contains("ic_widget_settings") })
         assertTrue(provider.contains("R.id.quick_note_widget_root"))
         assertTrue(!provider.contains("R.id.quick_note_widget_settings"))
-        assertTrue(layouts[0].contains("layout_height=\"36dp\""))
-        assertTrue(!layouts[0].contains("quick_note_widget_label"))
+        assertTrue(layouts[0].contains("android:scaleType=\"centerInside\""))
+        assertTrue(!layouts[0].contains("<TextView"))
         assertTrue(layouts[1].contains("quick_note_widget_label"))
     }
 

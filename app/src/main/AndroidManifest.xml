@@ -117,6 +117,17 @@
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver
+            android:name=".widget.quran.QuranSearchWidgetProvider"
+            android:exported="false"
+            android:label="@string/quran_search_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quran_search_widget_info" />
+        </receiver>
+        <receiver
             android:name=".widget.note.QuickNoteWidgetProvider"
             android:exported="false"
             android:label="@string/quick_note_widget_name">

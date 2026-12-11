@@ -75,6 +75,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,6 +141,7 @@ import com.myvault.app.ui.model.dashboardShortcuts
 import com.myvault.app.ui.model.DashboardShortcutKind
 import com.myvault.app.ui.screens.FrozenFavouritesScreen
 import com.myvault.app.ui.screens.PdfActivityFeedScreen
+import com.myvault.app.ui.quran.QuranSurahSelectorOverlay
 import com.myvault.app.ui.screens.QuranShellScreen
 import com.myvault.app.ui.screens.QuranReflectionsHubScreen
 import com.myvault.app.ui.screens.ReflectionsScreen
@@ -252,8 +254,17 @@ fun VaultNavHost(
     onPendingOpenNoteConsumed: () -> Unit = {},
     pendingOpenQuranVerseKey: String? = null,
     onPendingOpenQuranConsumed: () -> Unit = {},
+    pendingQuranSearchRequest: Long = 0L,
+    quranSearchUnlocked: Boolean = true,
+    onPendingQuranSearchConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
+    val startRoute = rememberSaveable {
+        if (pendingQuranSearchRequest != 0L) VaultDestination.QuranSearch.route
+        else VaultDestination.Dashboard.route
+    }
+    val quranSearchAllowed by rememberUpdatedState(quranSearchUnlocked)
+    var quranSearchFocusRequest by rememberSaveable { mutableLongStateOf(0L) }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
     val currentAttachmentId = currentBackStackEntry?.arguments?.getString("attachmentId")
@@ -608,13 +619,38 @@ fun VaultNavHost(
         onPendingOpenNoteConsumed()
     }
 
-    LaunchedEffect(pendingOpenQuranVerseKey) {
-        val verseKey = pendingOpenQuranVerseKey ?: return@LaunchedEffect
+    fun openQuranVerse(verseKey: String) {
         pendingQuranVerseKey = verseKey
         shellViewModel.setWorkspace(WORKSPACE_ISLAMIC_CORPUS)
         selectedIslamicRootMode = VaultRootMode.Quran.name
         navController.navigateToVaultRoot(VaultDestination.Knowledge.route)
+    }
+
+    fun openQuranSearch() {
+        navController.navigate(VaultDestination.QuranSearch.route) { launchSingleTop = true }
+    }
+
+    fun closeQuranSearch() {
+        if (navController.previousBackStackEntry != null) {
+            navController.popBackStack()
+        } else {
+            navController.navigate(VaultDestination.Dashboard.route) {
+                popUpTo(VaultDestination.QuranSearch.route) { inclusive = true }
+            }
+        }
+    }
+
+    LaunchedEffect(pendingOpenQuranVerseKey) {
+        val verseKey = pendingOpenQuranVerseKey ?: return@LaunchedEffect
+        openQuranVerse(verseKey)
         onPendingOpenQuranConsumed()
+    }
+
+    LaunchedEffect(pendingQuranSearchRequest, quranSearchUnlocked, currentRoute) {
+        if (pendingQuranSearchRequest == 0L || !quranSearchUnlocked || currentRoute == null) return@LaunchedEffect
+        quranSearchFocusRequest = pendingQuranSearchRequest
+        if (currentRoute != VaultDestination.QuranSearch.route) openQuranSearch()
+        onPendingQuranSearchConsumed()
     }
 
     LaunchedEffect(currentRoute) {
@@ -698,6 +734,7 @@ fun VaultNavHost(
             },
             contentStartsInMenuBar = currentRoute in setOf(
                 VaultDestination.Dashboard.route,
+                VaultDestination.QuranSearch.route,
                 VaultDestination.Search.route,
                 VaultDestination.Attachments.route,
                 VaultDestination.Favourites.route,
@@ -716,9 +753,11 @@ fun VaultNavHost(
                         VaultRootMode.Library,
                         VaultRootMode.Quran,
                     )),
-            drawerGesturesEnabled = currentRoute != VaultDestination.AttachmentViewer.route,
+            drawerGesturesEnabled = currentRoute != VaultDestination.AttachmentViewer.route &&
+                currentRoute != VaultDestination.QuranSearch.route,
             menuVisible = currentRoute !in setOf(
                 VaultDestination.Dashboard.route,
+                VaultDestination.QuranSearch.route,
                 VaultDestination.Search.route,
                 VaultDestination.Attachments.route,
                 VaultDestination.Favourites.route,
@@ -844,15 +883,15 @@ fun VaultNavHost(
         ) { onOpenNavigation ->
         NavHost(
             navController = navController,
-            startDestination = VaultDestination.Dashboard.route,
+            startDestination = startRoute,
             enterTransition = {
-                if (routeMotionDisabled) EnterTransition.None else {
+                if (routeMotionDisabled || targetState.destination.route == VaultDestination.QuranSearch.route) EnterTransition.None else {
                     slideInHorizontally(routeMotionSpec) { routeMotionDistancePx } +
                         fadeIn(tween(210, easing = CubicBezierEasing(0.2f, 0.75f, 0.25f, 1f)))
                 }
             },
             exitTransition = {
-                if (routeMotionDisabled) ExitTransition.None else {
+                if (routeMotionDisabled || targetState.destination.route == VaultDestination.QuranSearch.route) ExitTransition.None else {
                     slideOutHorizontally(routeMotionSpec) { -routeMotionDistancePx } +
                         fadeOut(tween(170, easing = CubicBezierEasing(0.2f, 0.75f, 0.25f, 1f)))
                 }
@@ -1232,8 +1271,6 @@ fun VaultNavHost(
                         onChooseOtherReciter = quranViewModel::chooseOtherReciterForCurrentAudio,
                         onRefreshAudioDownloads = quranViewModel::refreshAudioDownloadStates,
                         onDownloadSurahAudio = quranViewModel::downloadSurahAudio,
-                        loadAyahSearchIndex = quranViewModel::getAyahSearchIndex,
-                        loadCorpusSearchIndex = quranViewModel::getCorpusSearchIndex,
                         onPendingScrollHandled = {
                             quranViewModel.consumePendingScrollVerse()
                             pendingQuranVerseKey = null
@@ -1518,6 +1555,29 @@ fun VaultNavHost(
                 )
             }
         }
+        composable(VaultDestination.QuranSearch.route) {
+            if (quranSearchAllowed) {
+                var query by rememberSaveable { mutableStateOf("") }
+                var chapterType by rememberSaveable { mutableStateOf("All") }
+                fun openResult(verseKey: String) {
+                    if (navController.previousBackStackEntry == null) closeQuranSearch()
+                    openQuranVerse(verseKey)
+                }
+                QuranSurahSelectorOverlay(
+                    visible = true,
+                    selectedSurah = null,
+                    search = query,
+                    typeFilter = chapterType,
+                    autoFocusSearch = true,
+                    focusRequest = quranSearchFocusRequest,
+                    onSearchChange = { query = it },
+                    onTypeFilterChange = { chapterType = it },
+                    onDismiss = ::closeQuranSearch,
+                    onSelect = { openResult("${it.num}:1") },
+                    onSelectAyah = ::openResult,
+                )
+            }
+        }
         composable(VaultDestination.Dashboard.route) {
             DashboardOverviewScreen(
                 shortcuts = dashboardShortcuts(
@@ -1552,12 +1612,8 @@ fun VaultNavHost(
                     }
                 },
                 onViewAllLibrary = { selectRootMode(VaultRootMode.Library) },
-                onOpenQuran = { verseKey ->
-                    pendingQuranVerseKey = verseKey
-                    shellViewModel.setWorkspace(WORKSPACE_ISLAMIC_CORPUS)
-                    selectedIslamicRootMode = VaultRootMode.Quran.name
-                    navController.navigateToVaultRoot(VaultDestination.Knowledge.route)
-                },
+                onOpenQuran = ::openQuranVerse,
+                onQuranSearch = ::openQuranSearch,
                 onOpenActivity = { activity ->
                     dashboardActivityViewModel.openActivity(activity) { current ->
                         when (current?.kind) {

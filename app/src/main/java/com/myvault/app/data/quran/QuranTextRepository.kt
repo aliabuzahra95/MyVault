@@ -5,6 +5,7 @@ import android.util.LruCache
 import androidx.core.text.HtmlCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -22,102 +23,113 @@ class QuranTextRepository @Inject constructor(
     private val maududiSurahCachedAt = mutableMapOf<String, Long>()
     private val jsonMutex = Mutex()
     private val surahMutex = Mutex()
-    private val searchMutex = Mutex()
     private val ayahSearchIndexMutex = Mutex()
-    private var ayahSearchIndex: Map<String, String>? = null
-    private var sahihTranslationByVerse: Map<String, QuranTranslationContent>? = null
+    @Volatile private var ayahSearchIndex: Map<String, String>? = null
+    @Volatile private var sahihTranslationByVerse: Map<String, QuranTranslationContent>? = null
     private var maududiTranslationByVerse: Map<String, QuranTranslationContent>? = null
     private var tajweedByVerse: Map<String, List<TajweedAnnotation>>? = null
     private var wordMetadataSource: QuranWordMetadataSource? = null
     private var tafsirByVerse: Map<String, String>? = null
     private var tafsirSources: List<TafsirSourceUiModel>? = null
-    private var localSearchIndex: List<Pair<SurahInfo, QuranAyah>>? = null
-    private var corpusSearchIndex: List<QuranCorpusSearchItem>? = null
+    @Volatile private var corpusSearchIndex: List<Lazy<QuranCorpusSearchItem>>? = null
     private val corpusSearchMutex = Mutex()
     private val remoteTafsirCache = LruCache<String, String>(48)
 
-    suspend fun searchLocalCorpus(query: String, limit: Int = 20): List<QuranSearchResult> = withContext(Dispatchers.IO) {
-        val trimmed = query.trim()
-        if (trimmed.isBlank()) return@withContext emptyList()
-
-        parseQuranSearchReference(trimmed)?.let { (surahNumber, ayahNumber) ->
-            val surah = quranCatalog.firstOrNull { it.num == surahNumber }
-            if (surah != null && ayahNumber in 1..surah.ayat) {
-                return@withContext getSurahAyahs(surahNumber)
-                    .firstOrNull { it.ayahNumber == ayahNumber }
-                    ?.let { listOf(it.toSearchResult(surah)) }
-                    .orEmpty()
+    suspend fun searchLocalCorpus(query: String, limit: Int = 20): List<QuranSearchResult> {
+        if (limit <= 0) return emptyList()
+        val request = resolveQuranSearch(query)
+        val chapters = request.surahs.take(limit).mapNotNull { findSearchVerse(it.num, 1) }
+        val existing = chapters.map { it.verseKey }.toSet()
+        return (chapters + searchVerses(request, limit = limit + chapters.size)
+            .filterNot { it.verseKey in existing })
+            .take(limit)
+            .map { verse ->
+                QuranSearchResult(
+                    verseKey = verse.verseKey,
+                    surahName = verse.surah.name,
+                    reference = verse.verseKey,
+                    snippet = verse.arabicText.take(96).ifBlank { verse.translation.take(140) },
+                )
             }
-        }
-
-        val normalizedQuery = trimmed.normalizedQuranSearchText()
-        if (normalizedQuery.length < 2) return@withContext emptyList()
-        val hits = mutableListOf<QuranSearchResult>()
-        quranCatalog.forEach { surah ->
-            if (surah.matchesSearchName(normalizedQuery)) {
-                getSurahAyahs(surah.num).firstOrNull()?.let { hits += it.toSearchResult(surah) }
-            }
-        }
-        if (hits.size >= limit) return@withContext hits.take(limit)
-
-        val corpus = getCorpusSearchIndex()
-        val isArabic = trimmed.any { it in '\u0600'..'\u06FF' }
-        val normAr1 = normalizeQuranArabicText(trimmed, expandDaggerAlif = true)
-        val normAr2 = normalizeQuranArabicText(trimmed, expandDaggerAlif = false)
-        val normAr3 = normAr1.replace('ء', 'و').replace('ئ', 'ي')
-        val normEn = trimmed.lowercase()
-
-        for (item in corpus) {
-            val matches = if (isArabic) {
-                (normAr1.isNotBlank() && item.normalizedArabic.contains(normAr1)) ||
-                    (normAr2.isNotBlank() && item.normalizedArabic.contains(normAr2)) ||
-                    (normAr3.isNotBlank() && item.normalizedArabic.contains(normAr3))
-            } else {
-                (normEn.length >= 2 && item.normalizedTranslation.contains(normEn)) ||
-                    (normEn.length >= 2 && item.surah.name.lowercase().contains(normEn))
-            }
-            if (matches) {
-                if (hits.none { it.verseKey == item.verseKey }) {
-                    hits += QuranSearchResult(
-                        verseKey = item.verseKey,
-                        surahName = item.surah.name,
-                        reference = "${item.surah.num}:${item.ayahNumber}",
-                        snippet = item.arabicText.take(96).ifBlank { item.translation.take(140) },
-                    )
-                }
-                if (hits.size >= limit) return@withContext hits
-            }
-        }
-        hits
     }
 
-    suspend fun getCorpusSearchIndex(): List<QuranCorpusSearchItem> {
+    suspend fun searchVerses(
+        request: QuranSearchQuery,
+        chapterType: String = "All",
+        limit: Int = 50,
+    ): List<QuranCorpusSearchItem> {
+        request.reference?.let { (chapter, verse) ->
+            return listOfNotNull(findSearchVerse(chapter, verse)).filter {
+                chapterType == "All" || it.surah.type == chapterType
+            }
+        }
+        val query = request.text ?: return emptyList()
+        val corpus = getCorpusSearchIndex()
+        return withContext(Dispatchers.Default) {
+            val isArabic = query.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.ARABIC }
+            val arabicForms = if (isArabic) query.toNormalizedQuranCorpusForms().lineSequence()
+                .filter(String::isNotBlank).distinct().toList() else emptyList()
+            val translation = query.lowercase()
+            corpus.asSequence().map { entry ->
+                ensureActive()
+                entry.value
+            }.filter { verse ->
+                (chapterType == "All" || verse.surah.type == chapterType) &&
+                    if (isArabic) arabicForms.any { it in verse.normalizedArabic }
+                    else translation in verse.normalizedTranslation
+            }.take(limit).toList()
+        }
+    }
+
+    private suspend fun findSearchVerse(chapter: Int, verse: Int): QuranCorpusSearchItem? {
+        val surah = quranCatalog.getOrNull(chapter - 1) ?: return null
+        val key = "$chapter:$verse"
+        val arabic = ayahSearchIndex?.get(key)
+            ?: loadArabicSource().optJSONObject(key)?.optString("text")?.asSearchVerseText()
+            ?: return null
+        if (arabic.isBlank()) return null
+        return QuranCorpusSearchItem(
+            surah = surah,
+            ayahNumber = verse,
+            verseKey = key,
+            arabicText = arabic,
+            normalizedArabic = "",
+            translation = loadSahihTranslationSource()[key]?.text.orEmpty(),
+            normalizedTranslation = "",
+        )
+    }
+
+    private suspend fun getCorpusSearchIndex(): List<Lazy<QuranCorpusSearchItem>> {
         corpusSearchIndex?.let { return it }
         return corpusSearchMutex.withLock {
             corpusSearchIndex ?: withContext(Dispatchers.Default) {
                 val arabicIndex = getAyahSearchIndex()
-                val translationIndex = runCatching { loadSahihTranslationSource() }.getOrDefault(emptyMap())
+                val translationIndex = loadSahihTranslationSource()
                 val catalogByNum = quranCatalog.associateBy { it.num }
                 arabicIndex.mapNotNull { (verseKey, arabicText) ->
                     val surahNum = verseKey.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
                     val ayahNum = verseKey.substringAfter(':').toIntOrNull() ?: return@mapNotNull null
                     val surah = catalogByNum[surahNum] ?: return@mapNotNull null
                     val translation = translationIndex[verseKey]?.text.orEmpty()
-                    QuranCorpusSearchItem(
-                        surah = surah,
-                        ayahNumber = ayahNum,
-                        verseKey = verseKey,
-                        arabicText = arabicText,
-                        normalizedArabic = arabicText.toNormalizedQuranCorpusForms(),
-                        translation = translation,
-                        normalizedTranslation = translation.lowercase(),
-                    )
+                    // Prepare normalized spellings as the traversal needs them. Common queries
+                    // can return their first page without normalizing every verse on startup.
+                    lazy(LazyThreadSafetyMode.PUBLICATION) {
+                        QuranCorpusSearchItem(
+                            surah = surah,
+                            ayahNumber = ayahNum,
+                            verseKey = verseKey,
+                            arabicText = arabicText,
+                            normalizedArabic = arabicText.toNormalizedQuranCorpusForms(),
+                            translation = translation,
+                            normalizedTranslation = translation.lowercase(),
+                        )
+                    }
                 }
             }.also { corpusSearchIndex = it }
         }
     }
 
-    suspend fun getAyahSearchIndex(): Map<String, String> {
+    private suspend fun getAyahSearchIndex(): Map<String, String> {
         ayahSearchIndex?.let { return it }
         return ayahSearchIndexMutex.withLock {
             ayahSearchIndex ?: loadArabicSource().let { source ->
@@ -531,77 +543,62 @@ data class QuranSearchResult(
     val snippet: String,
 )
 
-internal fun parseQuranSearchReference(query: String): Pair<Int, Int>? {
-    val normalized = query.trim().lowercase()
-    Regex("^(\\d{1,3})\\s*[: ]\\s*(\\d{1,3})$").matchEntire(normalized)?.let {
-        return it.groupValues[1].toInt() to it.groupValues[2].toInt()
-    }
-    Regex("^surah\\s+(\\d{1,3})\\s+(?:verse|ayah)\\s+(\\d{1,3})$").matchEntire(normalized)?.let {
-        return it.groupValues[1].toInt() to it.groupValues[2].toInt()
-    }
-    val named = Regex("^(.+?)\\s+(\\d{1,3})$").matchEntire(query.trim()) ?: return null
-    val requestedName = named.groupValues[1].normalizedQuranSearchText()
-    val surah = quranCatalog.firstOrNull { it.matchesSearchName(requestedName) } ?: return null
-    return surah.num to named.groupValues[2].toInt()
-}
-
-private fun SurahInfo.matchesSearchName(normalizedQuery: String): Boolean {
-    val names = listOf(name, arabic).map(String::normalizedQuranSearchText)
-    return names.any { candidate ->
-        candidate == normalizedQuery ||
-            candidate.removeSuffix("h") == normalizedQuery.removeSuffix("h") ||
-            candidate.contains(normalizedQuery)
-    }
-}
-
 internal fun normalizeQuranArabicText(value: String, expandDaggerAlif: Boolean): String {
-    var text = value.replace("\u0640", "")
-    text = text.replace("و\u0670ة", "اة")
-        .replace("و\u0670ت", "ات")
-        .replace("وة", "اة")
-        .replace("وت", "ات")
-    text = if (expandDaggerAlif) {
-        text.replace('\u0670', 'ا')
+    // Compatibility folding is needed for Arabic presentation forms pasted from other apps.
+    val text = if (value.any { it in '\uFB50'..'\uFDFF' || it in '\uFE70'..'\uFEFE' }) {
+        java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
     } else {
-        text.replace("\u0670", "")
+        value
     }
-    text = text.replace(Regex("[\\u064B-\\u065F\\u06D6-\\u06ED\\u0610-\\u061A]"), "")
-    text = text.replace('ٱ', 'ا')
-        .replace('آ', 'ا')
-        .replace('أ', 'ا')
-        .replace('إ', 'ا')
-    text = text.replace("ءا", "ا")
-    text = text.replace('ؤ', 'ء')
-        .replace('ئ', 'ء')
-    text = text.replace('ى', 'ي')
-    text = text.replace('ة', 'ه')
-    text = text.replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-    text = text.replace(Regex("[\\d٠-٩]+"), " ")
-    return text.replace(Regex("\\s+"), " ").trim()
+    return buildString(text.length) {
+        var index = 0
+        while (index < text.length) {
+            val current = text[index++]
+            val letter = when (current) {
+                'و' -> {
+                    val following = text.getOrNull(index + 1)
+                    if (expandDaggerAlif && text.getOrNull(index) == 'ٰ' && (following == 'ة' || following == 'ت')) {
+                        index++
+                        'ا'
+                    } else {
+                        'و'
+                    }
+                }
+                'ٰ' -> if (expandDaggerAlif) 'ا' else continue
+                'ٱ', 'آ', 'أ', 'إ' -> 'ا'
+                'ؤ', 'ئ' -> 'ء'
+                'ى' -> 'ي'
+                'ة' -> 'ه'
+                'ـ', in '\u06D6'..'\u06ED' -> continue
+                else -> when (Character.getType(current)) {
+                    Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
+                    Character.ENCLOSING_MARK.toInt(), Character.FORMAT.toInt() -> continue
+                    else -> current
+                }
+            }
+            if (letter.isLetter()) {
+                if (letter == 'ا' && lastOrNull() == 'ء') setLength(length - 1)
+                append(letter)
+            } else if (isNotEmpty() && last() != ' ') {
+                append(' ')
+            }
+        }
+        if (lastOrNull() == ' ') setLength(length - 1)
+    }
 }
 
 internal fun String.toNormalizedQuranCorpusForms(): String {
-    val n1 = normalizeQuranArabicText(this, expandDaggerAlif = true)
-    val n2 = normalizeQuranArabicText(this, expandDaggerAlif = false)
-    val n1Fixed = n1
+    val expanded = normalizeQuranArabicText(this, expandDaggerAlif = true)
+    val plain = normalizeQuranArabicText(this, expandDaggerAlif = false)
+    val commonSpelling = expanded
         .replace("الرحمان", "الرحمن")
         .replace("هاذا", "هذا")
         .replace("ذالك", "ذلك")
         .replace("السموات", "السماوات")
         .replace("الاه", "اله")
-    val n3 = n1.replace('ء', 'و').replace('ئ', 'ي')
-    return "$n1 $n1Fixed $n2 $n3"
+    // Separate representations so a phrase cannot span the end of one spelling and the start of another.
+    return listOf(expanded, commonSpelling, plain).distinct().joinToString("\n")
 }
-
-private fun String.normalizedQuranSearchText(): String =
-    normalizeQuranArabicText(this, expandDaggerAlif = true)
-
-private fun QuranAyah.toSearchResult(surah: SurahInfo): QuranSearchResult = QuranSearchResult(
-    verseKey = verseKey,
-    surahName = surah.name,
-    reference = "$surahNumber:$ayahNumber",
-    snippet = arabicText.take(96).ifBlank { translation.take(140) },
-)
 
 private data class QuranTranslationContent(
     val text: String,
@@ -741,11 +738,12 @@ internal fun JSONObject.toQuranAyahSearchIndex(): Map<String, String> =
             val text = optJSONObject(verseKey)
                 ?.optString("text")
                 .orEmpty()
-                .let(::stripTrailingVerseNumber)
-                .trim()
+                .asSearchVerseText()
             if (text.isNotBlank()) put(verseKey, text)
         }
     }
+
+private fun String.asSearchVerseText(): String = stripTrailingVerseNumber(this).trim()
 
 private fun QuranAyah.withIndexedWords(metadataByWordId: Map<String, QuranWordMetadata>): QuranAyah = copy(
     words = buildQuranWords(

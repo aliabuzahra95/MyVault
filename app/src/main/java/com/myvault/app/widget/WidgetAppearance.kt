@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 
 class WidgetAppearanceStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("widget_appearance", Context.MODE_PRIVATE)
-    fun isDark(id: Int): Boolean = preferences.getBoolean("dark_$id", false)
+    fun isDark(id: Int, defaultDark: Boolean = false): Boolean = preferences.getBoolean("dark_$id", defaultDark)
     fun setDark(id: Int, dark: Boolean) { preferences.edit().putBoolean("dark_$id", dark).apply() }
     fun delete(id: Int) { preferences.edit().remove("dark_$id").apply() }
 }
@@ -27,8 +27,8 @@ internal fun Context.widgetAppearanceContext(id: Int): Context {
 }
 
 // Explicit resources keep launcher inflation independent of the phone's night mode.
-internal fun widgetRemoteViews(context: Context, id: Int, layout: Int): RemoteViews =
-    RemoteViews(context.packageName, manualWidgetLayout(layout, WidgetAppearanceStore(context).isDark(id)))
+internal fun widgetRemoteViews(context: Context, id: Int, layout: Int, defaultDark: Boolean = false): RemoteViews =
+    RemoteViews(context.packageName, manualWidgetLayout(layout, WidgetAppearanceStore(context).isDark(id, defaultDark)))
 
 internal fun RemoteViews.setWidgetIcon(context: Context, id: Int, viewId: Int, drawable: Int) {
     val image = context.widgetAppearanceContext(id).getDrawable(drawable) ?: return

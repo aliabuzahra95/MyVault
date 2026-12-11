@@ -18,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.myvault.app.data.quran.QuranAyah
-import com.myvault.app.data.quran.QuranCorpusSearchItem
 import com.myvault.app.data.quran.QuranReaderUiState
 import com.myvault.app.data.quran.QuranTranslationSource
 import com.myvault.app.data.quran.audio.AudioReciterUiModel
@@ -71,8 +70,6 @@ fun QuranShellScreen(
     onChooseOtherReciter: () -> Unit,
     onRefreshAudioDownloads: (AudioReciterUiModel) -> Unit,
     onDownloadSurahAudio: (AudioReciterUiModel, Int) -> Unit,
-    loadAyahSearchIndex: suspend () -> Map<String, String>,
-    loadCorpusSearchIndex: (suspend () -> List<QuranCorpusSearchItem>)? = null,
     onPendingScrollHandled: () -> Unit,
     showNavigationHeader: Boolean = true,
     requestedReflectionNoteId: String? = null,
@@ -178,8 +175,6 @@ fun QuranShellScreen(
             selectedSurah = uiState.selectedSurah.num,
             search = search,
             typeFilter = typeFilter,
-            loadAyahSearchIndex = loadAyahSearchIndex,
-            loadCorpusSearchIndex = loadCorpusSearchIndex,
             autoFocusSearch = searchFocused,
             onSearchChange = { search = it },
             onTypeFilterChange = { typeFilter = it },

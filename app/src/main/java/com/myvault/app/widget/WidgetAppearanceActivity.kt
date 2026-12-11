@@ -18,17 +18,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.myvault.app.ui.theme.VaultTheme
 import com.myvault.app.ui.theme.VaultThemeMode
+import com.myvault.app.widget.note.QuickNoteSizeBucket
 import com.myvault.app.widget.note.QuickNoteWidgetProvider
+import com.myvault.app.widget.note.quickNoteWidgetSize
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun rememberWidgetDark(id: Int): Boolean {
+internal fun rememberWidgetDark(id: Int, defaultDark: Boolean = false): Boolean {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("widget_appearance", 0) }
-    var dark by remember(id) { mutableStateOf(WidgetAppearanceStore(context).isDark(id)) }
-    DisposableEffect(preferences, id) {
+    var dark by remember(id, defaultDark) { mutableStateOf(WidgetAppearanceStore(context).isDark(id, defaultDark)) }
+    DisposableEffect(preferences, id, defaultDark) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            dark = WidgetAppearanceStore(context).isDark(id)
+            dark = WidgetAppearanceStore(context).isDark(id, defaultDark)
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -37,10 +39,10 @@ internal fun rememberWidgetDark(id: Int): Boolean {
 }
 
 @Composable
-internal fun WidgetAppearanceControl(id: Int) {
+internal fun WidgetAppearanceControl(id: Int, defaultDark: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dark = rememberWidgetDark(id)
+    val dark = rememberWidgetDark(id, defaultDark)
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text("Appearance", style = MaterialTheme.typography.titleSmall)
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -65,17 +67,19 @@ class WidgetAppearanceActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
-        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider
+        val manager = AppWidgetManager.getInstance(this)
+        val provider = manager.getAppWidgetInfo(id)?.provider
         if (provider != ComponentName(this, QuickNoteWidgetProvider::class.java)) { finish(); return }
+        val defaultDark = quickNoteWidgetSize(manager, id) == QuickNoteSizeBucket.Compact
         setResult(Activity.RESULT_CANCELED)
         setContent {
-            val dark = rememberWidgetDark(id)
+            val dark = rememberWidgetDark(id, defaultDark)
             VaultTheme(mode = if (dark) VaultThemeMode.Dark else VaultThemeMode.Light, materialYouEnabled = false) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp)) {
                         Text("Quick Note settings", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(16.dp))
-                        WidgetAppearanceControl(id)
+                        WidgetAppearanceControl(id, defaultDark)
                         TextButton(onClick = {
                             setResult(
                                 Activity.RESULT_OK,

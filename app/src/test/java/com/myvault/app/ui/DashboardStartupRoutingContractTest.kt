@@ -13,12 +13,14 @@ class DashboardStartupRoutingContractTest {
         .first { Files.exists(it.resolve("app/src/main/java/com/myvault/app/ui/navigation/VaultNavHost.kt")) }
 
     @Test
-    fun `dashboard is the true initial route without a post-launch redirect`() {
+    fun `normal startup begins at Dashboard and a cold search action starts directly in Qur’an search`() {
         val navigation = String(
             Files.readAllBytes(projectRoot.resolve("app/src/main/java/com/myvault/app/ui/navigation/VaultNavHost.kt")),
         )
 
-        assertTrue(navigation.contains("startDestination = VaultDestination.Dashboard.route"))
+        assertTrue(navigation.contains("startDestination = startRoute"))
+        assertTrue(navigation.contains("if (pendingQuranSearchRequest != 0L) VaultDestination.QuranSearch.route"))
+        assertTrue(navigation.contains("else VaultDestination.Dashboard.route"))
         assertFalse(navigation.contains("startDestination = VaultDestination.Home.route"))
         assertFalse(navigation.contains("popBackStack(VaultDestination.Home.route"))
         assertTrue(navigation.contains("navigateToVaultRoot(VaultDestination.Knowledge.route)"))

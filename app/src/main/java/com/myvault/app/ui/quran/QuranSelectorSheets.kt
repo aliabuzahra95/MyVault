@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +35,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Bookmark
@@ -52,6 +55,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +66,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -72,12 +80,15 @@ import androidx.compose.ui.unit.sp
 import com.myvault.app.R
 import com.myvault.app.data.quran.QuranCorpusSearchItem
 import com.myvault.app.data.quran.SurahInfo
-import com.myvault.app.data.quran.normalizeQuranArabicText
-import com.myvault.app.data.quran.parseQuranSearchReference
+import com.myvault.app.data.quran.resolveQuranSearch
 import com.myvault.app.data.quran.quranCatalog
 import com.myvault.app.ui.components.IconBtn
 import com.myvault.app.ui.theme.VaultThemeTokens
+import com.myvault.app.ui.viewmodel.QuranSearchViewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import java.io.IOException
 
 private val QuranSelectorUthmaniHafsFamily = FontFamily(
     Font(R.font.uthmani_hafs, weight = FontWeight.Normal),
@@ -85,12 +96,6 @@ private val QuranSelectorUthmaniHafsFamily = FontFamily(
 private val QuranSelectorEnglishFamily = FontFamily(
     Font(R.font.plus_jakarta_sans_medium, weight = FontWeight.Medium),
     Font(R.font.plus_jakarta_sans_semi_bold, weight = FontWeight.SemiBold),
-)
-internal data class QuranAyahSelectorResult(
-    val surah: SurahInfo,
-    val ayahNumber: Int,
-    val arabicText: String,
-    val translation: String = "",
 )
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -242,12 +247,11 @@ internal fun QuranBookmarksSheet(
 @Composable
 internal fun QuranSurahSelectorOverlay(
     visible: Boolean,
-    selectedSurah: Int,
+    selectedSurah: Int?,
     search: String,
     typeFilter: String,
-    loadAyahSearchIndex: suspend () -> Map<String, String>,
-    loadCorpusSearchIndex: (suspend () -> List<QuranCorpusSearchItem>)? = null,
     autoFocusSearch: Boolean = false,
+    focusRequest: Long = 0L,
     onSearchChange: (String) -> Unit,
     onTypeFilterChange: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -256,54 +260,53 @@ internal fun QuranSurahSelectorOverlay(
 ) {
     val colors = VaultThemeTokens.colors
     val listState: LazyListState = rememberLazyListState()
-    var ayahSearchIndex by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var corpusSearchIndex by remember { mutableStateOf<List<QuranCorpusSearchItem>>(emptyList()) }
-    val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-
-    LaunchedEffect(visible) {
-        if (visible) {
-            if (ayahSearchIndex.isEmpty()) {
-                ayahSearchIndex = loadAyahSearchIndex()
-            }
-            if (loadCorpusSearchIndex != null && corpusSearchIndex.isEmpty()) {
-                corpusSearchIndex = loadCorpusSearchIndex()
-            }
-        }
-    }
-
-    LaunchedEffect(visible, autoFocusSearch) {
-        if (visible && autoFocusSearch) {
-            delay(150)
-            runCatching {
-                focusRequester.requestFocus()
-                keyboardController?.show()
-            }
-        }
-    }
-
-    val ayahResults = remember(search, typeFilter, ayahSearchIndex, corpusSearchIndex) {
-        buildQuranAyahSelectorResults(search, typeFilter, ayahSearchIndex, corpusSearchIndex)
-    }
-    val filtered = remember(search, typeFilter) {
-        quranCatalog.filter { surah ->
-            val q = search.trim().lowercase()
-            val matchesType = typeFilter == "All" || surah.type == typeFilter
-            val matchesSearch = q.isBlank() ||
-                surah.name.lowercase().contains(q) ||
-                surah.arabic.contains(search.trim()) ||
-                surah.num.toString().contains(q)
-            matchesType && matchesSearch
-        }
+    val request = remember(search) { resolveQuranSearch(search) }
+    val filtered = remember(search, request, typeFilter) {
+        (if (search.isBlank()) quranCatalog else request.surahs)
+            .filter { typeFilter == "All" || it.type == typeFilter }
     }
     val juzGroups = remember(filtered) { filtered.groupBy { it.juz }.toList() }
+    val viewModel: QuranSearchViewModel = hiltViewModel()
+    var ayahResults by remember(visible, search, typeFilter) {
+        mutableStateOf<List<QuranCorpusSearchItem>>(emptyList())
+    }
+    var searchComplete by remember(visible, search, typeFilter) { mutableStateOf(false) }
+    var searchError by remember(visible, search, typeFilter) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(visible, search, typeFilter) {
+        if (!visible || search.isBlank()) return@LaunchedEffect
+        if (request.text != null) delay(120)
+        try {
+            ayahResults = viewModel.search(request, typeFilter)
+        } catch (_: IOException) {
+            searchError = "The local Qur’an text could not be loaded."
+        }
+        searchComplete = true
+        listState.scrollToItem(0)
+    }
 
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)),
         exit = fadeOut(animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing)),
     ) {
-        BackHandler(onBack = onDismiss)
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        val window = LocalWindowInfo.current
+        LaunchedEffect(visible, autoFocusSearch, focusRequest) {
+            if (visible && autoFocusSearch) {
+                snapshotFlow { window.isWindowFocused }.first { it }
+                withFrameNanos { }
+                focusRequester.requestFocus()
+                withFrameNanos { }
+                keyboard?.show()
+            }
+        }
+        fun openAyah(key: String) {
+            keyboard?.hide()
+            onSelectAyah(key)
+        }
+        BackHandler(enabled = visible, onBack = onDismiss)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -313,6 +316,7 @@ internal fun QuranSurahSelectorOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
+                    .imePadding()
                     .background(colors.bg)
                     .padding(bottom = 8.dp)
                     .align(Alignment.TopCenter),
@@ -327,17 +331,17 @@ internal fun QuranSurahSelectorOverlay(
                 ) {
                     Column {
                         Text(
-                            text = "Choose Surah",
+                            text = if (selectedSurah == null) "Search Qur’an" else "Choose Surah",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.W700),
                             color = colors.text,
                         )
-                        Text(
-                            text = quranCatalog.firstOrNull { it.num == selectedSurah }
-                                ?.let { "Currently reading ${it.name}" }
-                                .orEmpty(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary,
-                        )
+                        quranCatalog.firstOrNull { it.num == selectedSurah }?.let { surah ->
+                            Text(
+                                text = "Currently reading ${surah.name}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary,
+                            )
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         Icon(
@@ -363,9 +367,24 @@ internal fun QuranSurahSelectorOverlay(
                         query = search,
                         onQueryChange = onSearchChange,
                         focusRequester = focusRequester,
+                        onSubmit = {
+                            request.reference?.takeIf { (chapter, _) ->
+                                typeFilter == "All" || quranCatalog[chapter - 1].type == typeFilter
+                            }?.let { (chapter, verse) -> openAyah("$chapter:$verse") }
+                        },
                     )
                     QuranTypeFilters(selected = typeFilter, onSelected = onTypeFilterChange)
-                    Row(
+                    val message = request.message ?: searchError
+                        ?: "No matches. Try a surah name, verse number, or different words."
+                            .takeIf { searchComplete && filtered.isEmpty() && ayahResults.isEmpty() }
+                    if (message != null) {
+                        Text(
+                            text = message,
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                    } else if (search.isBlank() || filtered.isNotEmpty() || ayahResults.isNotEmpty()) Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -398,6 +417,18 @@ internal fun QuranSurahSelectorOverlay(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
+                    if (search.isNotBlank()) {
+                        items(filtered, key = { it.num }) { surah ->
+                            SurahRow(
+                                surah = surah,
+                                isCurrent = surah.num == selectedSurah,
+                                onClick = {
+                                    keyboard?.hide()
+                                    onSelect(surah)
+                                },
+                            )
+                        }
+                    }
                     if (ayahResults.isNotEmpty()) {
                         item(key = "ayah_results_label") {
                             JuzDivider(juzNumber = 0, label = "Ayah results (${ayahResults.size})")
@@ -410,7 +441,7 @@ internal fun QuranSurahSelectorOverlay(
                         ) { result ->
                             QuranAyahSearchResultRow(
                                 result = result,
-                                onClick = { onSelectAyah("${result.surah.num}:${result.ayahNumber}") },
+                                onClick = { openAyah(result.verseKey) },
                             )
                             Spacer(Modifier.height(8.dp))
                         }
@@ -418,7 +449,7 @@ internal fun QuranSurahSelectorOverlay(
                             Spacer(Modifier.height(4.dp))
                         }
                     }
-                    juzGroups.forEach { (juz, surahs) ->
+                    if (search.isBlank()) juzGroups.forEach { (juz, surahs) ->
                         item(key = "juz_$juz") {
                             JuzDivider(juzNumber = juz)
                             Spacer(Modifier.height(2.dp))
@@ -427,7 +458,10 @@ internal fun QuranSurahSelectorOverlay(
                             SurahRow(
                                 surah = surah,
                                 isCurrent = surah.num == selectedSurah,
-                                onClick = { onSelect(surah) },
+                                onClick = {
+                                    keyboard?.hide()
+                                    onSelect(surah)
+                                },
                             )
                         }
                     }
@@ -444,7 +478,8 @@ internal fun QuranSurahSelectorOverlay(
 private fun QuranSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    focusRequester: FocusRequester? = null,
+    focusRequester: FocusRequester,
+    onSubmit: () -> Unit,
 ) {
     val colors = VaultThemeTokens.colors
     Row(
@@ -469,9 +504,12 @@ private fun QuranSearchBar(
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.text),
             cursorBrush = SolidColor(colors.accent),
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
             modifier = Modifier
                 .weight(1f)
-                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+                .testTag("quranSearchInput")
+                .focusRequester(focusRequester),
             decorationBox = { inner ->
                 if (query.isEmpty()) {
                     Text(
@@ -660,7 +698,7 @@ private fun SurahRow(
 
 @Composable
 private fun QuranAyahSearchResultRow(
-    result: QuranAyahSelectorResult,
+    result: QuranCorpusSearchItem,
     onClick: () -> Unit,
 ) {
     val colors = VaultThemeTokens.colors
@@ -676,6 +714,7 @@ private fun QuranAyahSearchResultRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .testTag("quranVerse-${result.verseKey}")
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -762,94 +801,4 @@ private fun QuranAyahSearchResultRow(
             }
         }
     }
-}
-
-private fun buildQuranAyahSelectorResults(
-    query: String,
-    typeFilter: String,
-    ayahSearchIndex: Map<String, String>,
-    corpusSearchIndex: List<QuranCorpusSearchItem> = emptyList(),
-): List<QuranAyahSelectorResult> {
-    val trimmed = query.trim()
-    if (trimmed.isBlank()) return emptyList()
-
-    // 1. Direct reference search (e.g. "2:255", "18 10", "Baqarah 255")
-    parseQuranSearchReference(trimmed)?.let { (surahNumber, ayahNumber) ->
-        val surah = quranCatalog.firstOrNull { it.num == surahNumber }
-        if (surah != null && (typeFilter == "All" || surah.type == typeFilter) && ayahNumber in 1..surah.ayat) {
-            val corpusItem = corpusSearchIndex.firstOrNull { it.verseKey == "$surahNumber:$ayahNumber" }
-            val arabic = corpusItem?.arabicText ?: ayahSearchIndex["$surahNumber:$ayahNumber"].orEmpty()
-            val translation = corpusItem?.translation.orEmpty()
-            if (arabic.isNotBlank()) {
-                return listOf(
-                    QuranAyahSelectorResult(
-                        surah = surah,
-                        ayahNumber = ayahNumber,
-                        arabicText = arabic,
-                        translation = translation,
-                    )
-                )
-            }
-        }
-    }
-
-    // 2. Direct regex numbers fallback (e.g. user typed "2 255")
-    val numbers = Regex("\\d+").findAll(trimmed).mapNotNull { it.value.toIntOrNull() }.toList()
-    if (numbers.size >= 2) {
-        val surahNumber = numbers[0]
-        val ayahNumber = numbers[1]
-        val surah = quranCatalog.firstOrNull { it.num == surahNumber }
-        if (surah != null && (typeFilter == "All" || surah.type == typeFilter) && ayahNumber in 1..surah.ayat) {
-            val corpusItem = corpusSearchIndex.firstOrNull { it.verseKey == "$surahNumber:$ayahNumber" }
-            val text = corpusItem?.arabicText ?: ayahSearchIndex["$surahNumber:$ayahNumber"].orEmpty()
-            val translation = corpusItem?.translation.orEmpty()
-            if (text.isNotBlank()) {
-                return listOf(
-                    QuranAyahSelectorResult(
-                        surah = surah,
-                        ayahNumber = ayahNumber,
-                        arabicText = text,
-                        translation = translation,
-                    )
-                )
-            }
-        }
-    }
-
-    // 3. Full Quran corpus search (Arabic without diacritics or English translation)
-    if (corpusSearchIndex.isNotEmpty()) {
-        val isArabic = trimmed.any { it in '\u0600'..'\u06FF' }
-        val normAr1 = normalizeQuranArabicText(trimmed, expandDaggerAlif = true)
-        val normAr2 = normalizeQuranArabicText(trimmed, expandDaggerAlif = false)
-        val normAr3 = normAr1.replace('ء', 'و').replace('ئ', 'ي')
-        val normEn = trimmed.lowercase()
-
-        val results = mutableListOf<QuranAyahSelectorResult>()
-        val maxResults = 50
-
-        for (item in corpusSearchIndex) {
-            if (typeFilter != "All" && item.surah.type != typeFilter) continue
-
-            val matches = if (isArabic) {
-                (normAr1.isNotBlank() && item.normalizedArabic.contains(normAr1)) ||
-                    (normAr2.isNotBlank() && item.normalizedArabic.contains(normAr2)) ||
-                    (normAr3.isNotBlank() && item.normalizedArabic.contains(normAr3))
-            } else {
-                normEn.length >= 2 && item.normalizedTranslation.contains(normEn)
-            }
-
-            if (matches) {
-                results += QuranAyahSelectorResult(
-                    surah = item.surah,
-                    ayahNumber = item.ayahNumber,
-                    arabicText = item.arabicText,
-                    translation = item.translation,
-                )
-                if (results.size >= maxResults) break
-            }
-        }
-        return results
-    }
-
-    return emptyList()
 }

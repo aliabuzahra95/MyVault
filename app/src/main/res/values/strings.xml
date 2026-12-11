@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">My Vault</string>
+    <string name="quran_search_widget_name">Qur’an Search</string>
+    <string name="quran_search_widget_description">Open Qur’an search and start typing.</string>
     <string name="quran_widget_name">Qur’an Reader</string>
     <string name="quran_widget_description">Read and navigate the Qur’an from your Home screen</string>
     <string name="quran_widget_choose_surah">Choose Surah</string>
