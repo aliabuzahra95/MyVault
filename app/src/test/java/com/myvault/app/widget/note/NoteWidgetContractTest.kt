@@ -38,7 +38,10 @@ class NoteWidgetContractTest {
         assertTrue(layouts.all { !it.contains("ic_widget_settings") })
         assertTrue(provider.contains("R.id.quick_note_widget_root"))
         assertTrue(!provider.contains("R.id.quick_note_widget_settings"))
-        assertTrue(layouts[0].contains("android:scaleType=\"centerInside\""))
+        val compactLayouts = listOf(layouts[0], layouts[2], layouts[3])
+        assertTrue(compactLayouts.all { it.contains("android:scaleType=\"fitCenter\"") })
+        assertTrue(compactLayouts.all { it.contains("android:layout_gravity=\"center\"") })
+        assertTrue(compactLayouts.all { it.contains("android:adjustViewBounds=\"true\"") })
         assertTrue(!layouts[0].contains("<TextView"))
         assertTrue(layouts[1].contains("quick_note_widget_label"))
     }
