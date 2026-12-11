@@ -26,4 +26,18 @@ class DashboardStartupRoutingContractTest {
         assertTrue(navigation.contains("navigateToVaultRoot(VaultDestination.Knowledge.route)"))
         assertFalse(navigation.contains("defaultLandingHandled"))
     }
+
+    @Test
+    fun `only a fresh activity launch reads the original widget intent`() {
+        val activity = Files.readString(
+            projectRoot.resolve("app/src/main/java/com/myvault/app/MainActivity.kt"),
+        )
+        val freshLaunch = """
+            |        if (savedInstanceState == null) {
+            |            handleQuranWidgetIntent(intent)
+            |            handleNoteWidgetIntent(intent)
+            |        }
+        """.trimMargin()
+        assertTrue(activity.contains(freshLaunch))
+    }
 }

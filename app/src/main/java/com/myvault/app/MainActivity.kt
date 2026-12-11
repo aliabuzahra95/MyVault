@@ -98,8 +98,12 @@ class MainActivity : FragmentActivity() {
             pendingQuickNoteCreate = savedInstanceState.getBoolean("pendingQuickNoteCreate")
         }
         handleSharedIntent(intent)
-        handleQuranWidgetIntent(intent)
-        handleNoteWidgetIntent(intent)
+        // Android may reuse the original launch intent when it restores a task.
+        // Restore pending widget actions above and receive new taps in onNewIntent.
+        if (savedInstanceState == null) {
+            handleQuranWidgetIntent(intent)
+            handleNoteWidgetIntent(intent)
+        }
 
         setContent {
             val loadedPreferences by preferences.userPreferences.collectAsStateWithLifecycle(initialValue = null)
